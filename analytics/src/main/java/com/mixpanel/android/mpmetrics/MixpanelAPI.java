@@ -1763,20 +1763,18 @@ public class MixpanelAPI implements FeatureFlagDelegate {
             MPLog.w(LOGTAG, "groupKey must be non-null");
             return;
         }
-        final boolean[] removed = {false};
         updateSuperProperties(
                 new SuperPropertyUpdate() {
                     public JSONObject update(JSONObject in) {
                         if (in.has(groupKey) && isSameGroup(in.opt(groupKey), groupID)) {
                             in.remove(groupKey);
-                            removed[0] = true;
+                            // Unset under the same lock, so a concurrent setGroup can't land
+                            // between the removal and the profile update
+                            mPeople.unset(groupKey);
                         }
                         return in;
                     }
                 });
-        if (removed[0]) {
-            mPeople.unset(groupKey);
-        }
     }
 
     // Whether a stored group is groupID. Numbers match by value, since a stored group reloads from
