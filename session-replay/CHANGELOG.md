@@ -1,5 +1,13 @@
 # Changelog
 
+## [session-replay-v1.7.0](https://github.com/mixpanel/mixpanel-android/tree/session-replay-v1.7.0) (2026-12-01)
+
+### Features
+- hierarchical groups support ([#1026](https://github.com/mixpanel/mixpanel-android/pull/1026))
+- tag OpenFeature exposures with $openfeature_provider (SDK-448) ([#1027](https://github.com/mixpanel/mixpanel-android/pull/1027))
+
+[Full Changelog](https://github.com/mixpanel/mixpanel-android/compare/session-replay-v1.6.1...session-replay-v1.7.0)
+
 ## [session-replay-v1.6.1](https://github.com/mixpanel/mixpanel-android/tree/session-replay-v1.6.1) (2026-11-16)
 
 ### Fixes
