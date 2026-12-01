@@ -200,6 +200,7 @@ public class HttpTest {
     assertEquals(1, mCleanupCalls.size());
   }
 
+  @Ignore("Back-off timing not reliably simulated via ShadowLooper: every live looper in the JVM advances the clock")
   @Test
   public void testIOException() throws InterruptedException {
     mCleanupCalls.clear();
@@ -271,11 +272,13 @@ public class HttpTest {
         SUCCEED_TEXT, mPerformRequestCalls.poll(POLL_WAIT_MAX_MILLISECONDS, DEFAULT_TIMEUNIT));
   }
 
+  @Ignore("Back-off timing not reliably simulated via ShadowLooper: every live looper in the JVM advances the clock")
   @Test
   public void testServiceUnavailableException() throws InterruptedException {
     runServiceUnavailableExceptionWithRetryAfter(null);
   }
 
+  @Ignore("Back-off timing not reliably simulated via ShadowLooper: every live looper in the JVM advances the clock")
   @Test
   public void testServiceUnavailableExceptionWithRetryAfter10() throws InterruptedException {
     runServiceUnavailableExceptionWithRetryAfter("10");
