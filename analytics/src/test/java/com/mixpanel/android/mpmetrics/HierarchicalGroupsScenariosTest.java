@@ -7,7 +7,6 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
-import android.os.Looper;
 import androidx.test.core.app.ApplicationProvider;
 import com.mixpanel.android.identity.MixpanelIdentity;
 import com.mixpanel.android.util.MPConstants;
@@ -24,7 +23,6 @@ import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -70,11 +68,8 @@ public class HierarchicalGroupsScenariosTest {
     private AnalyticsMessages mCapturing;
     private MixpanelAPI mMixpanel;
 
-    private Set<Looper> mLoopersBefore;
-
     @Before
     public void setUp() {
-        mLoopersBefore = LooperTestUtils.allLoopers();
         mContext = ApplicationProvider.getApplicationContext();
         mSent = Collections.synchronizedList(new ArrayList<Sent>());
         mCapturing = new AnalyticsMessages(mContext, MPConfig.getInstance(mContext, null)) {
@@ -103,12 +98,6 @@ public class HierarchicalGroupsScenariosTest {
                 return mCapturing;
             }
         };
-    }
-
-    // Stops the worker threads of the instances this test built, which would otherwise outlive it
-    @After
-    public void tearDown() {
-        LooperTestUtils.quitLoopersStartedSince(mLoopersBefore);
     }
 
     private void identify() {

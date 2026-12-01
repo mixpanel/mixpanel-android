@@ -77,41 +77,6 @@ final class LooperTestUtils {
     forEachLiveLooper(looper -> Shadows.shadowOf(looper).idleFor(duration));
   }
 
-  /** Every looper created in this JVM so far, to hand to {@link #quitLoopersStartedSince}. */
-  static Set<Looper> allLoopers() {
-    final Set<Looper> loopers = Collections.newSetFromMap(new IdentityHashMap<>());
-    loopers.addAll(ShadowLooper.getAllLoopers());
-    return loopers;
-  }
-
-  /**
-   * Quits every background looper created after {@code before} was taken, and waits briefly for
-   * its thread to exit. For a test's teardown, so the worker threads of the instances it built
-   * do not outlive it: {@link #idleAllLoopersFor} advances the clock once per live looper, so
-   * leaked ones make time run faster for every test that follows in this JVM.
-   */
-  static void quitLoopersStartedSince(Set<Looper> before) {
-    final Looper mainLooper = Looper.getMainLooper();
-    for (final Looper looper : ShadowLooper.getAllLoopers()) {
-      if (looper == mainLooper || before.contains(looper)) {
-        continue;
-      }
-      final Thread thread = looper.getThread();
-      if (thread == null || !thread.isAlive()) {
-        continue;
-      }
-      try {
-        looper.quit();
-        thread.join(1000);
-      } catch (RuntimeException e) {
-        MPLog.w(LOGTAG, "Ignoring exception while quitting looper " + looper, e);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        return;
-      }
-    }
-  }
-
   private static void forEachLiveLooper(LooperAction action) {
     for (final Looper looper : ShadowLooper.getAllLoopers()) {
       final Thread thread = looper.getThread();
