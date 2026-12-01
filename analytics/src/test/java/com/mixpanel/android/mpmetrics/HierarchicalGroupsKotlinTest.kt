@@ -1,10 +1,13 @@
 package com.mixpanel.android.mpmetrics
 
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.mixpanel.android.identity.MixpanelIdentity
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,6 +16,18 @@ import java.util.UUID
 /** Kotlin callers use named arguments and property syntax against the Java API. */
 @RunWith(RobolectricTestRunner::class)
 class HierarchicalGroupsKotlinTest {
+    private lateinit var loopersBefore: Set<Looper>
+
+    @Before
+    fun setUp() {
+        loopersBefore = LooperTestUtils.allLoopers()
+    }
+
+    // Stops the worker threads of the instances this test built, which would otherwise outlive it
+    @After
+    fun tearDown() {
+        LooperTestUtils.quitLoopersStartedSince(loopersBefore)
+    }
 
     @Test
     fun identifyWithNamedArguments() {
