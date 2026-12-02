@@ -1,5 +1,12 @@
 # Changelog
 
+## [v8.14.0](https://github.com/mixpanel/mixpanel-android/tree/v8.14.0) (2026-12-01)
+
+### Features
+- hierarchical groups support ([#1026](https://github.com/mixpanel/mixpanel-android/pull/1026))
+
+[Full Changelog](https://github.com/mixpanel/mixpanel-android/compare/v8.13.0...v8.14.0)
+
 ## [v8.13.0](https://github.com/mixpanel/mixpanel-android/tree/v8.13.0) (2026-11-23)
 
 ### Features

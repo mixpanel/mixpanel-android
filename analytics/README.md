@@ -4,7 +4,7 @@
 
 # Latest Version
 
-##### _November 23, 2026_ - [v8.13.0](https://github.com/mixpanel/mixpanel-android/releases/tag/v8.13.0)
+##### _December 01, 2026_ - [v8.14.0](https://github.com/mixpanel/mixpanel-android/releases/tag/v8.14.0)
 
 # Table of Contents
 
