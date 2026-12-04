@@ -90,6 +90,17 @@ object MPIdentifier {
     fun resolve(view: View): String? =
         view.mpIdentifier ?: reactTestId(view) ?: resourceEntryName(view)
 
+    /**
+     * Like [resolve], but only identifiers a developer set on purpose: [mpIdentifier] or React
+     * Native's `testID`. The resource entry name is left out because nearly every layout
+     * container has an `android:id`, so it does not mark a region the app chose to name.
+     *
+     * @return the cleaned identifier, or null when the view has none
+     */
+    @JvmStatic
+    fun resolveExplicit(view: View): String? =
+        view.mpIdentifier ?: reactTestId(view)
+
     private fun resourceEntryName(view: View): String? {
         val id = view.id
         if (id == View.NO_ID) return null

@@ -653,6 +653,10 @@ object SensitiveViewManager {
                 role == Role.Button -> WireframeType.Button
                 hasWireframeText || hasWireframeDescription -> WireframeType.Text
                 declaredText != null -> WireframeType.Text
+                // A named container with nothing of its own to describe. Without this the
+                // identifier never reaches the wireframe and the dashboard cannot offer a rule
+                // for it, though a rule on it would mask fine.
+                identifier != null -> WireframeType.Group
                 else -> null
             }
         } else {
@@ -768,7 +772,7 @@ object SensitiveViewManager {
         // geometric overlap that a descendant laid out clear of its ancestor never produces — see
         // [traverseSemanticsNode]'s `maskedAncestor`.
         val isMasked = maskDecision != InternalMaskDecision.NONE && maskDecision != InternalMaskDecision.UNMASK
-        val visibleText: String? = if (isMasked || maskedAncestor != null) {
+        val visibleText: String? = if (type == WireframeType.Group || isMasked || maskedAncestor != null) {
             null
         } else {
             semanticsText.joinedAnnotatedText()
@@ -995,8 +999,17 @@ object SensitiveViewManager {
             // share one rect.
             val declaredText = if (wireframeOut != null) wireframeTextFor(currentView) else null
             val wireframeType = if (wireframeOut != null) classifyAndroidView(currentView) else null
-            val wantsWireframeElement = declaredText != null || wireframeType != null
+            // A container the developer named explicitly, with no role of its own, ships as a
+            // textless Group so the dashboard can offer a masking rule for it. Explicit names
+            // only: a resource entry name would turn every layout with an android:id into one.
+            val groupIdentifier = if (wireframeOut != null && declaredText == null && wireframeType == null) {
+                MPIdentifier.resolveExplicit(currentView)
+            } else {
+                null
+            }
+            val wantsWireframeElement = declaredText != null || wireframeType != null || groupIdentifier != null
             val viewIdentifier = when {
+                groupIdentifier != null -> groupIdentifier
                 remoteMaskingPatterns.isNotEmpty() -> remoteIdentifier
                 wantsWireframeElement -> MPIdentifier.resolve(currentView)
                 else -> null
@@ -1076,6 +1089,10 @@ object SensitiveViewManager {
                     val text = extractAndroidViewText(currentView, wasMasked)
                     wireframeOut.add(
                         WireframeElement.fromRect(wireframeType, text, visibleRect, wireDecision, viewIdentifier)
+                    )
+                } else if (groupIdentifier != null) {
+                    wireframeOut.add(
+                        WireframeElement.fromRect(WireframeType.Group, null, visibleRect, wireDecision, groupIdentifier)
                     )
                 }
             }

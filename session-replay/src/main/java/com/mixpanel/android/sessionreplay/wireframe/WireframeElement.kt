@@ -30,7 +30,16 @@ enum class WireframeType {
     Checkbox,
     Switch,
     Radio,
-    Tab
+    Tab,
+
+    /**
+     * A region the app named with an explicit identifier (`mpIdentifier`, React Native's
+     * `testID`, or a Compose `testTag`) that has no role of its own: a screen root, a card, a
+     * row of several views. Always textless, so it carries only bounds and the identifier, which
+     * is what lets a dashboard masking rule be offered for it. Never produced by classification,
+     * only by an identifier on an otherwise unclassified view or node. Matches iOS's `group`.
+     */
+    Group
     ;
 
     fun wireName(): String = when (this) {
@@ -44,6 +53,7 @@ enum class WireframeType {
         Switch -> "switch"
         Radio -> "radio"
         Tab -> "tab"
+        Group -> "group"
     }
 }
 

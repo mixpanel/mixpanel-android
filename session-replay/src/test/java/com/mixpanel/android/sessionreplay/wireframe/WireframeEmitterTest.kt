@@ -531,4 +531,14 @@ class WireframeEmitterTest {
         assertTrue("expected redacted text in $json", json.contains("*** entry"))
         assertTrue("expected viewport in $json", json.contains("\"viewport\""))
     }
+
+    @Test
+    fun `debug snapshot toJson carries the group role and identifier`() = runTest {
+        val e = emitter()
+        val group = WireframeElement(WireframeType.Group, null, 0, 0, 100, 200, id = "screen_home")
+        e.emit(listOf(group), 1080, 1920)
+        val json = capturedSnapshots.first().toJson()
+        assertTrue("expected group role in $json", json.contains("\"role\":\"group\""))
+        assertTrue("expected id in $json", json.contains("\"id\":\"screen_home\""))
+    }
 }

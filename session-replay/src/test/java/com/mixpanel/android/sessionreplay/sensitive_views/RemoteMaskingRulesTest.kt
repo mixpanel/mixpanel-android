@@ -1,9 +1,12 @@
 package com.mixpanel.android.sessionreplay.sensitive_views
 
 import android.graphics.Rect
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.TextView
 import com.mixpanel.android.identifier.mpIdentifier
 import com.mixpanel.android.sessionreplay.wireframe.WireframeElement
+import com.mixpanel.android.sessionreplay.wireframe.WireframeType
 import io.mockk.every
 import io.mockk.spyk
 import io.mockk.unmockkAll
@@ -50,7 +53,7 @@ class RemoteMaskingRulesTest {
         return view
     }
 
-    private fun wireframeOf(view: TextView): List<WireframeElement> {
+    private fun wireframeOf(view: View): List<WireframeElement> {
         val elements = mutableListOf<WireframeElement>()
         SensitiveViewManager.processSubviews(view, elements)
         return elements
@@ -124,5 +127,52 @@ class RemoteMaskingRulesTest {
         val element = wireframeOf(visibleTextView("card_number")).single()
         assertEquals("card_number", element.id)
         assertNull(element.text)
+    }
+
+    // Group elements
+
+    private fun visibleContainer(identifier: String?, vararg children: View): FrameLayout {
+        val container = spyk(FrameLayout(context))
+        container.mpIdentifier = identifier
+        children.forEach { container.addView(it) }
+        every { container.isShown } returns true
+        every { container.getGlobalVisibleRect(any()) } answers {
+            firstArg<Rect>().set(0, 0, 300, 200)
+            true
+        }
+        return container
+    }
+
+    @Test
+    fun `identified container without a role becomes a textless group`() {
+        val elements = wireframeOf(visibleContainer("account_email", visibleTextView(null, text = "Email")))
+
+        val group = elements.single { it.id == "account_email" }
+        assertEquals(WireframeType.Group, group.type)
+        assertNull(group.text)
+        assertEquals(300, group.w)
+        // The text inside keeps its own element; the group only adds the name.
+        assertEquals("Email", elements.single { it.type == WireframeType.Text }.text)
+    }
+
+    @Test
+    fun `identified view with a role carries the id and adds no group`() {
+        val elements = wireframeOf(visibleTextView("welcome_title", text = "Welcome"))
+        assertFalse(elements.any { it.type == WireframeType.Group })
+    }
+
+    @Test
+    fun `container named only by its resource id is not a group`() {
+        val container = visibleContainer(null, visibleTextView(null, text = "Email"))
+        container.id = android.R.id.content
+        assertFalse(wireframeOf(container).any { it.type == WireframeType.Group })
+    }
+
+    @Test
+    fun `masked group keeps its identifier and masks the text inside`() {
+        SensitiveViewManager.setRemoteMaskingPatterns(listOf("account_*"))
+        val elements = wireframeOf(visibleContainer("account_email", visibleTextView(null, text = "Email")))
+        assertEquals(WireframeType.Group, elements.single { it.id == "account_email" }.type)
+        assertNull(elements.single { it.type == WireframeType.Text }.text)
     }
 }
