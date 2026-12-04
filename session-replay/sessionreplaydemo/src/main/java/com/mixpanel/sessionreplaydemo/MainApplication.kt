@@ -53,9 +53,13 @@ class MainApplication : Application() {
 
             val config = MPSessionReplayConfig(
                 wifiOnly = false,
+                // Local test server. Reach it with `adb reverse tcp:8080 tcp:8080`.
+                serverUrl = "http://localhost:8080/tproxy",
                 autoMaskedViews = emptySet(),
                 enableLogging = true,
-                remoteSettingsMode = RemoteSettingsMode.DISABLED,
+                recordingSessionsPercent = 100.0,
+                flushInterval = 10,
+                remoteSettingsMode = RemoteSettingsMode.FALLBACK,
                 debugOptions = DebugOptions(
                     overlayColors = DebugOverlayColors(),
                     wireframeEmitter = { frame -> Log.d("SessionReplay Wire:", frame.toString())}
@@ -73,6 +77,7 @@ class MainApplication : Application() {
                     onSuccess = { instance ->
                         Log.d("SessionReplay", "Session Replay initialized successfully")
                         continuation.resumeWith(Result.success(instance))
+                        instance?.startRecording()
                     },
                     onFailure = { error ->
                         when (error) {

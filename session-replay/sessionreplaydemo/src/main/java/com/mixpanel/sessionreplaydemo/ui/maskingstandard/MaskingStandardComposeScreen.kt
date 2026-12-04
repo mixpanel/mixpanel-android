@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mixpanel.android.identifier.mpIdentifier
 import com.mixpanel.android.sessionreplay.extensions.mpReplaySensitive
 import com.mixpanel.sessionreplaydemo.R
 
@@ -44,12 +45,14 @@ fun MaskingStandardComposeScreen() {
         Text(
             text = "Masking Standard Tests (Compose)",
             fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.mpIdentifier("label_page_title")
         )
         Text(
             text = "To see expected results, configure app with Image-only auto-masking.",
             fontSize = 12.sp,
-            color = Color.Gray
+            color = Color.Gray,
+            modifier = Modifier.mpIdentifier("label_page_hint")
         )
         Spacer(modifier = Modifier.height(20.dp))
 
@@ -72,12 +75,14 @@ private fun ScenarioHeader(number: Int, title: String, description: String) {
         Text(
             text = "$number. $title",
             fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.mpIdentifier("label_scenario_${number}_title")
         )
         Text(
             text = description,
             fontSize = 11.sp,
-            color = Color.Gray
+            color = Color.Gray,
+            modifier = Modifier.mpIdentifier("label_scenario_${number}_subtitle")
         )
         Spacer(modifier = Modifier.height(6.dp))
     }
@@ -102,12 +107,16 @@ private fun Scenario1SensitiveContainer() {
             .background(Color(0xFFFFEBEE))
             .padding(12.dp)
     ) {
-        Text(text = "Name: Tyler", fontSize = 14.sp)
+        Text(
+            text = "Name: Tyler",
+            fontSize = 14.sp,
+            modifier = Modifier.mpIdentifier("label_sensitive_container_name")
+        )
         Spacer(modifier = Modifier.height(6.dp))
         Image(
             painter = painterResource(id = R.drawable.ic_launcher_foreground),
             contentDescription = "Profile image",
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.mpIdentifier("image_sensitive_container_profile").size(40.dp)
         )
         Spacer(modifier = Modifier.height(6.dp))
         var email by remember { mutableStateOf("tyler@example.com") }
@@ -115,7 +124,7 @@ private fun Scenario1SensitiveContainer() {
             value = email,
             onValueChange = { email = it },
             label = { Text("Email") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.mpIdentifier("text_field_sensitive_container_email").fillMaxWidth()
         )
     }
     Spacer(modifier = Modifier.height(16.dp))
@@ -140,16 +149,24 @@ private fun Scenario2InsensitiveContainer() {
             .background(Color(0xFFE8F5E9))
             .padding(12.dp)
     ) {
-        Text(text = "Public label", fontSize = 14.sp)
+        Text(
+            text = "Public label",
+            fontSize = 14.sp,
+            modifier = Modifier.mpIdentifier("label_insensitive_container_public")
+        )
         Spacer(modifier = Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
                 painter = painterResource(id = R.drawable.ic_launcher_foreground),
                 contentDescription = "Profile image",
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.mpIdentifier("image_insensitive_container_profile").size(40.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(text = "Visible caption", fontSize = 14.sp)
+            Text(
+                text = "Visible caption",
+                fontSize = 14.sp,
+                modifier = Modifier.mpIdentifier("label_insensitive_container_caption")
+            )
         }
         Spacer(modifier = Modifier.height(6.dp))
         var password by remember { mutableStateOf("password123") }
@@ -157,7 +174,7 @@ private fun Scenario2InsensitiveContainer() {
             value = password,
             onValueChange = { password = it },
             label = { Text("Password") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.mpIdentifier("text_field_insensitive_container_password").fillMaxWidth()
         )
     }
     Spacer(modifier = Modifier.height(16.dp))
@@ -191,7 +208,7 @@ private fun Scenario3SensitiveContainerWithOverflow() {
                 text = "Inside",
                 color = Color.White,
                 fontSize = 14.sp,
-                modifier = Modifier.align(Alignment.Center)
+                modifier = Modifier.mpIdentifier("label_overflow_inside").align(Alignment.Center)
             )
             Box(
                 modifier = Modifier
@@ -203,7 +220,8 @@ private fun Scenario3SensitiveContainerWithOverflow() {
                 Text(
                     text = "Outside",
                     color = Color.White,
-                    fontSize = 14.sp
+                    fontSize = 14.sp,
+                    modifier = Modifier.mpIdentifier("label_overflow_outside")
                 )
             }
         }
@@ -233,7 +251,7 @@ private fun Scenario4MaskWithInnerUnmask() {
         Text(
             text = "Header (masked)",
             fontSize = 14.sp,
-            modifier = Modifier.padding(6.dp)
+            modifier = Modifier.mpIdentifier("label_mask_inner_unmask_header").padding(6.dp)
         )
         Column(
             modifier = Modifier
@@ -244,13 +262,14 @@ private fun Scenario4MaskWithInnerUnmask() {
         ) {
             Text(
                 text = "Public note (unmask inside mask)",
-                fontSize = 14.sp
+                fontSize = 14.sp,
+                modifier = Modifier.mpIdentifier("label_mask_inner_unmask_public_note")
             )
         }
         Text(
             text = "Footer (masked)",
             fontSize = 14.sp,
-            modifier = Modifier.padding(6.dp)
+            modifier = Modifier.mpIdentifier("label_mask_inner_unmask_footer").padding(6.dp)
         )
     }
     Spacer(modifier = Modifier.height(16.dp))
@@ -285,7 +304,7 @@ private fun Scenario5MaskWithInnerUnmaskOverflow() {
                 text = "Masked",
                 color = Color.White,
                 fontSize = 14.sp,
-                modifier = Modifier.align(Alignment.Center)
+                modifier = Modifier.mpIdentifier("label_mask_unmask_overflow_masked").align(Alignment.Center)
             )
             Box(
                 modifier = Modifier
@@ -298,7 +317,8 @@ private fun Scenario5MaskWithInnerUnmaskOverflow() {
                 Text(
                     text = "Unmasked",
                     color = Color.White,
-                    fontSize = 14.sp
+                    fontSize = 14.sp,
+                    modifier = Modifier.mpIdentifier("label_mask_unmask_overflow_unmasked")
                 )
             }
         }
@@ -328,7 +348,7 @@ private fun Scenario6UnmaskWithInnerMask() {
         Text(
             text = "Public (visible)",
             fontSize = 14.sp,
-            modifier = Modifier.padding(6.dp)
+            modifier = Modifier.mpIdentifier("label_unmask_inner_mask_public").padding(6.dp)
         )
         Column(
             modifier = Modifier
@@ -339,7 +359,8 @@ private fun Scenario6UnmaskWithInnerMask() {
         ) {
             Text(
                 text = "Private (masked)",
-                fontSize = 14.sp
+                fontSize = 14.sp,
+                modifier = Modifier.mpIdentifier("label_unmask_inner_mask_private")
             )
         }
     }
@@ -368,25 +389,25 @@ private fun Scenario7UnmaskWithTextEntry() {
         Text(
             text = "Username",
             fontSize = 14.sp,
-            modifier = Modifier.padding(6.dp)
+            modifier = Modifier.mpIdentifier("label_text_field_security_username_caption").padding(6.dp)
         )
         var username by remember { mutableStateOf("tyler@example.com") }
         TextField(
             value = username,
             onValueChange = { username = it },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.mpIdentifier("text_field_security_username").fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "Password",
             fontSize = 14.sp,
-            modifier = Modifier.padding(6.dp)
+            modifier = Modifier.mpIdentifier("label_text_field_security_password_caption").padding(6.dp)
         )
         var pw by remember { mutableStateOf("secret123") }
         TextField(
             value = pw,
             onValueChange = { pw = it },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.mpIdentifier("text_field_security_password").fillMaxWidth()
         )
     }
     Spacer(modifier = Modifier.height(16.dp))
@@ -410,12 +431,16 @@ private fun Scenario8AutoMasking() {
             .background(Color(0xFFF5F5F5))
             .padding(12.dp)
     ) {
-        Text(text = "Hello World", fontSize = 14.sp)
+        Text(
+            text = "Hello World",
+            fontSize = 14.sp,
+            modifier = Modifier.mpIdentifier("label_auto_mask_hello")
+        )
         Spacer(modifier = Modifier.height(6.dp))
         Image(
             painter = painterResource(id = R.drawable.ic_launcher_foreground),
             contentDescription = "Auto-masked image",
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.mpIdentifier("image_auto_mask").size(40.dp)
         )
         Spacer(modifier = Modifier.height(6.dp))
         var search by remember { mutableStateOf("search query") }
@@ -423,7 +448,7 @@ private fun Scenario8AutoMasking() {
             value = search,
             onValueChange = { search = it },
             label = { Text("Search") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.mpIdentifier("text_field_auto_mask_search").fillMaxWidth()
         )
     }
     Spacer(modifier = Modifier.height(16.dp))

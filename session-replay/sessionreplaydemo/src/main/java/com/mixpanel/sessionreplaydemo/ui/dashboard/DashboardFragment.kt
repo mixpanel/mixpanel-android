@@ -10,6 +10,8 @@ import androidx.lifecycle.ViewModelProvider
 import com.mixpanel.android.mpmetrics.MixpanelAPI
 import com.mixpanel.android.sessionreplay.MPSessionReplay
 import com.mixpanel.sessionreplaydemo.Constants
+import com.mixpanel.sessionreplaydemo.R
+import com.mixpanel.sessionreplaydemo.applyMpIdentifiers
 import com.mixpanel.sessionreplaydemo.databinding.FragmentDashboardBinding
 
 class DashboardFragment : Fragment() {
@@ -29,6 +31,8 @@ class DashboardFragment : Fragment() {
 
         _binding = FragmentDashboardBinding.inflate(inflater, container, false)
         val root: View = binding.root
+
+        root.applyMpIdentifiers(R.id.text_dashboard to "label_dashboard_title")
 
         val textView: TextView = binding.textDashboard
         MPSessionReplay.getInstance()?.addSafeView(textView)

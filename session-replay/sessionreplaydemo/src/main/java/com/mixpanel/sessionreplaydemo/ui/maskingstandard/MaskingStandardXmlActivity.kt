@@ -3,6 +3,8 @@ package com.mixpanel.sessionreplaydemo.ui.maskingstandard
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import com.mixpanel.android.sessionreplay.MPSessionReplay
+import com.mixpanel.sessionreplaydemo.R
+import com.mixpanel.sessionreplaydemo.applyMpIdentifiers
 import com.mixpanel.sessionreplaydemo.databinding.ActivityMaskingStandardXmlTestBinding
 
 class MaskingStandardXmlActivity : ComponentActivity() {
@@ -14,6 +16,50 @@ class MaskingStandardXmlActivity : ComponentActivity() {
 
         binding = ActivityMaskingStandardXmlTestBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        binding.root.applyMpIdentifiers(
+            R.id.label_page_title to "label_page_title",
+            R.id.label_page_hint to "label_page_hint",
+            R.id.label_scenario_1_title to "label_scenario_1_title",
+            R.id.label_scenario_1_subtitle to "label_scenario_1_subtitle",
+            R.id.label_sensitive_container_name to "label_sensitive_container_name",
+            R.id.image_sensitive_container_profile to "image_sensitive_container_profile",
+            R.id.text_field_sensitive_container_email to "text_field_sensitive_container_email",
+            R.id.label_scenario_2_title to "label_scenario_2_title",
+            R.id.label_scenario_2_subtitle to "label_scenario_2_subtitle",
+            R.id.label_insensitive_container_public to "label_insensitive_container_public",
+            R.id.image_insensitive_container_profile to "image_insensitive_container_profile",
+            R.id.label_insensitive_container_caption to "label_insensitive_container_caption",
+            R.id.text_field_insensitive_container_password to "text_field_insensitive_container_password",
+            R.id.label_scenario_3_title to "label_scenario_3_title",
+            R.id.label_scenario_3_subtitle to "label_scenario_3_subtitle",
+            R.id.label_overflow_inside to "label_overflow_inside",
+            R.id.label_overflow_outside to "label_overflow_outside",
+            R.id.label_scenario_4_title to "label_scenario_4_title",
+            R.id.label_scenario_4_subtitle to "label_scenario_4_subtitle",
+            R.id.label_mask_inner_unmask_header to "label_mask_inner_unmask_header",
+            R.id.label_mask_inner_unmask_public_note to "label_mask_inner_unmask_public_note",
+            R.id.label_mask_inner_unmask_footer to "label_mask_inner_unmask_footer",
+            R.id.label_scenario_5_title to "label_scenario_5_title",
+            R.id.label_scenario_5_subtitle to "label_scenario_5_subtitle",
+            R.id.label_mask_unmask_overflow_masked to "label_mask_unmask_overflow_masked",
+            R.id.label_mask_unmask_overflow_unmasked to "label_mask_unmask_overflow_unmasked",
+            R.id.label_scenario_6_title to "label_scenario_6_title",
+            R.id.label_scenario_6_subtitle to "label_scenario_6_subtitle",
+            R.id.label_unmask_inner_mask_public to "label_unmask_inner_mask_public",
+            R.id.label_unmask_inner_mask_private to "label_unmask_inner_mask_private",
+            R.id.label_scenario_7_title to "label_scenario_7_title",
+            R.id.label_scenario_7_subtitle to "label_scenario_7_subtitle",
+            R.id.label_text_field_security_username_caption to "label_text_field_security_username_caption",
+            R.id.text_field_security_username to "text_field_security_username",
+            R.id.label_text_field_security_password_caption to "label_text_field_security_password_caption",
+            R.id.text_field_security_password to "text_field_security_password",
+            R.id.label_scenario_8_title to "label_scenario_8_title",
+            R.id.label_scenario_8_subtitle to "label_scenario_8_subtitle",
+            R.id.label_auto_mask_hello to "label_auto_mask_hello",
+            R.id.image_auto_mask to "image_auto_mask",
+            R.id.text_field_auto_mask_search to "text_field_auto_mask_search"
+        )
 
         setupTestCases()
     }

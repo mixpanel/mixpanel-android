@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
+import com.mixpanel.android.identifier.mpIdentifier
 import com.mixpanel.android.sessionreplay.MPSessionReplay
 import com.mixpanel.sessionreplaydemo.MainApplication
 import com.mixpanel.sessionreplaydemo.R
@@ -73,7 +74,7 @@ fun SettingsScreen() {
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.mpIdentifier("button_reinitialize_session_replay").fillMaxWidth()
         ) {
             Text(context.getString(R.string.settings_reinitialize_session_replay))
         }
@@ -83,7 +84,7 @@ fun SettingsScreen() {
         Text(
             text = context.getString(R.string.settings_initialization_status_label),
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(bottom = 4.dp)
+            modifier = Modifier.mpIdentifier("label_settings_initialization_status_title").padding(bottom = 4.dp)
         )
 
         Text(
@@ -93,7 +94,8 @@ fun SettingsScreen() {
                 context.getString(R.string.settings_status_not_initialized)
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.mpIdentifier("label_settings_initialization_status_value")
         )
     }
 }

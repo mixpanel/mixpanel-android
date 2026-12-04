@@ -12,6 +12,7 @@
 
         <!-- Header -->
         <TextView
+            android:id="@+id/label_safe_container_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/safe_container_test_title"
@@ -20,6 +21,7 @@
             android:layout_marginBottom="8dp" />
 
         <TextView
+            android:id="@+id/label_safe_container_subtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/safe_container_test_subtitle"
@@ -28,6 +30,7 @@
 
         <!-- Test Case 1: Basic Safe Container with TextView and ImageView -->
         <TextView
+            android:id="@+id/label_test_case_1_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/test_case_1_title"
@@ -45,6 +48,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_test_case_1_description"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/test_case_1_desc"
@@ -72,6 +76,7 @@
 
         <!-- Test Case 2: EditText in Safe Container (Always Masked) -->
         <TextView
+            android:id="@+id/label_test_case_2_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/test_case_2_title"
@@ -89,6 +94,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_test_case_2_description"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/test_case_2_desc"
@@ -108,6 +114,7 @@
                 android:inputType="text" />
 
             <TextView
+                android:id="@+id/label_safe_container_sibling_text"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
@@ -119,6 +126,7 @@
 
         <!-- Test Case 3: Nested Safe Containers -->
         <TextView
+            android:id="@+id/label_test_case_3_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/test_case_3_title"
@@ -136,6 +144,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_test_case_3_level_1"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/test_case_3_level1"
@@ -152,6 +161,7 @@
                 android:background="#BBDEFB">
 
                 <TextView
+                    android:id="@+id/label_test_case_3_level_2"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/test_case_3_level2"
@@ -168,6 +178,7 @@
                     android:background="#90CAF9">
 
                     <TextView
+                        android:id="@+id/label_test_case_3_level_3"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/test_case_3_level3"
@@ -189,6 +200,7 @@
 
         <!-- Test Case 4: Compose Safe Container (ComposeView) -->
         <TextView
+            android:id="@+id/label_test_case_4_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/test_case_4_title"
@@ -204,6 +216,7 @@
 
         <!-- Instructions -->
         <TextView
+            android:id="@+id/label_test_instructions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/test_instructions"

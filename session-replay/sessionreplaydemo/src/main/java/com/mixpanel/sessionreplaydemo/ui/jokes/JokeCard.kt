@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mixpanel.android.identifier.mpIdentifier
 import com.mixpanel.sessionreplaydemo.data.Comment
 import com.mixpanel.sessionreplaydemo.data.Joke
 
@@ -52,6 +53,7 @@ fun JokeCard(
 
     Card(
         modifier = modifier
+            .mpIdentifier("list_row_joke")
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .animateContentSize()
@@ -72,6 +74,7 @@ fun JokeCard(
                 // Colorful thumbnail placeholder
                 Box(
                     modifier = Modifier
+                        .mpIdentifier("image_joke_thumbnail")
                         .size(60.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(
@@ -86,7 +89,8 @@ fun JokeCard(
                 ) {
                     Text(
                         text = "😂",
-                        style = MaterialTheme.typography.headlineMedium
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.mpIdentifier("label_joke_thumbnail_emoji")
                     )
                 }
 
@@ -99,9 +103,11 @@ fun JokeCard(
                         label = {
                             Text(
                                 text = joke.category,
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.mpIdentifier("label_joke_category")
                             )
-                        }
+                        },
+                        modifier = Modifier.mpIdentifier("button_joke_category_chip")
                     )
                 }
             }
@@ -113,7 +119,8 @@ fun JokeCard(
                 text = joke.setup,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.mpIdentifier("label_joke_setup")
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -122,7 +129,8 @@ fun JokeCard(
             Text(
                 text = joke.punchline,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.mpIdentifier("label_joke_punchline")
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -140,6 +148,7 @@ fun JokeCard(
                 // Like button
                 Row(
                     modifier = Modifier
+                        .mpIdentifier("button_joke_like")
                         .clickable { isLiked = !isLiked }
                         .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -148,19 +157,21 @@ fun JokeCard(
                         imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = "Like",
                         tint = if (isLiked) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.mpIdentifier("image_joke_like_icon").size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "${joke.likeCount}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.mpIdentifier("label_joke_like_count")
                     )
                 }
 
                 // Comments toggle
                 Row(
                     modifier = Modifier
+                        .mpIdentifier("button_joke_comments_toggle")
                         .clickable { isExpanded = !isExpanded }
                         .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -168,14 +179,15 @@ fun JokeCard(
                     Text(
                         text = "${joke.comments.size} Comments",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.mpIdentifier("label_joke_comment_count")
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                         contentDescription = if (isExpanded) "Collapse" else "Expand",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.mpIdentifier("image_joke_comments_toggle_icon").size(20.dp)
                     )
                 }
             }
@@ -202,6 +214,7 @@ fun CommentItem(
 ) {
     Row(
         modifier = modifier
+            .mpIdentifier("list_row_joke_comment")
             .fillMaxWidth()
             .background(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
@@ -218,19 +231,22 @@ fun CommentItem(
                     text = comment.author,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.mpIdentifier("label_comment_author")
                 )
                 Text(
                     text = comment.timestamp,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.mpIdentifier("label_comment_timestamp")
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = comment.text,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.mpIdentifier("label_comment_text")
             )
         }
     }

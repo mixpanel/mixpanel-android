@@ -85,6 +85,8 @@ dependencies {
     implementation("com.mixpanel.android:mixpanel-android:8.6.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation(project(":session-replay"))
+    // MPIdentifier / Modifier.mpIdentifier, used to name views for remote masking rules
+    implementation(project(":common"))
 
     // Jetpack Compose
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

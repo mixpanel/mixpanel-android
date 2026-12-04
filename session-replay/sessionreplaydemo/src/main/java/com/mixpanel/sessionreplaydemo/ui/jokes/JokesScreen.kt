@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.mixpanel.android.identifier.mpIdentifier
 import com.mixpanel.android.sessionreplay.extensions.mpReplaySensitive
 import com.mixpanel.sessionreplaydemo.data.Joke
 
@@ -68,13 +69,14 @@ fun JokesScreen(
                         Text(
                             text = "Jokes Feed",
                             style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.mpIdentifier("label_jokes_feed_title")
                         )
 
                         // Circular Progress Indicator
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.mpIdentifier("progress_indicator_jokes").size(48.dp)
                         ) {
                             CircularProgressIndicator(
                                 progress = { progress / 100f },
@@ -84,16 +86,21 @@ fun JokesScreen(
                             Text(
                                 text = "$progress%",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.mpIdentifier("label_jokes_progress_percent")
                             )
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackPressed) {
+                    IconButton(
+                        onClick = onBackPressed,
+                        modifier = Modifier.mpIdentifier("button_jokes_back")
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = "Back",
+                            modifier = Modifier.mpIdentifier("image_jokes_back_icon")
                         )
                     }
                 },
@@ -155,7 +162,8 @@ fun JokesScreen(
                     Text(
                         text = "Joke Details",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.mpIdentifier("label_joke_details_title")
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -164,12 +172,14 @@ fun JokesScreen(
                         text = "Setup:",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.mpIdentifier("label_joke_details_setup_caption")
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = joke.setup,
-                        style = MaterialTheme.typography.bodyLarge
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.mpIdentifier("label_joke_details_setup")
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -178,12 +188,14 @@ fun JokesScreen(
                         text = "Punchline:",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.mpIdentifier("label_joke_details_punchline_caption")
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = joke.punchline,
-                        style = MaterialTheme.typography.bodyLarge
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.mpIdentifier("label_joke_details_punchline")
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -192,11 +204,14 @@ fun JokesScreen(
                     Text(
                         text = "Category: ${joke.category}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.mpIdentifier("label_joke_details_category")
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        modifier = Modifier.mpReplaySensitive(isSensitive = true),
+                        modifier = Modifier
+                            .mpIdentifier("label_joke_details_sensitive_info")
+                            .mpReplaySensitive(isSensitive = true),
                         text = "Sensitive Info: ${joke.id} - ${joke.likeCount} likes",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
@@ -225,16 +240,19 @@ fun StatsRow(
         StatCard(
             title = "Jokes",
             value = totalJokes.toString(),
+            identifier = "jokes",
             modifier = Modifier.weight(1f)
         )
         StatCard(
             title = "Likes",
             value = totalLikes.toString(),
+            identifier = "likes",
             modifier = Modifier.weight(1f)
         )
         StatCard(
             title = "Comments",
             value = totalComments.toString(),
+            identifier = "comments",
             modifier = Modifier.weight(1f)
         )
     }
@@ -244,6 +262,7 @@ fun StatsRow(
 fun StatCard(
     title: String,
     value: String,
+    identifier: String,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -264,14 +283,16 @@ fun StatCard(
                 text = value,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.mpIdentifier("label_stat_${identifier}_value")
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.mpIdentifier("label_stat_${identifier}_title")
             )
         }
     }

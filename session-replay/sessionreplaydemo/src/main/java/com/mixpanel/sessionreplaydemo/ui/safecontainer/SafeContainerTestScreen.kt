@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mixpanel.android.identifier.mpIdentifier
 import com.mixpanel.android.sessionreplay.extensions.mpReplaySensitive
 
 @Composable
@@ -38,7 +39,7 @@ fun SafeContainerTestScreen() {
                 fontSize = 12.sp,
                 color = Color(0xFFE65100),
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.mpIdentifier("label_compose_text_field_case_title").padding(bottom = 8.dp)
             )
 
             var textFieldValue by remember { mutableStateOf("Sensitive input text") }
@@ -47,6 +48,7 @@ fun SafeContainerTestScreen() {
                 onValueChange = { textFieldValue = it },
                 label = { Text("Password or sensitive data") },
                 modifier = Modifier
+                    .mpIdentifier("text_field_compose_safe_container_sensitive")
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
                 colors = TextFieldDefaults.colors(
@@ -59,7 +61,7 @@ fun SafeContainerTestScreen() {
                 text = "TextField should be masked despite parent being safe",
                 fontSize = 11.sp,
                 color = Color(0xFFBF360C),
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.mpIdentifier("label_compose_text_field_case_note").padding(top = 4.dp)
             )
         }
 
@@ -79,7 +81,7 @@ fun SafeContainerTestScreen() {
                 fontSize = 12.sp,
                 color = Color(0xFF2E7D32),
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.mpIdentifier("label_compose_text_case_title").padding(bottom = 8.dp)
             )
 
             Text(
@@ -87,6 +89,7 @@ fun SafeContainerTestScreen() {
                 fontSize = 14.sp,
                 color = Color.Black,
                 modifier = Modifier
+                    .mpIdentifier("label_compose_text_case_body")
                     .fillMaxWidth()
                     .background(Color(0xFFC8E6C9), shape = RoundedCornerShape(4.dp))
                     .padding(12.dp)
@@ -96,7 +99,7 @@ fun SafeContainerTestScreen() {
                 text = "Regular Text should be protected by safe container",
                 fontSize = 11.sp,
                 color = Color(0xFF1B5E20),
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.mpIdentifier("label_compose_text_case_note").padding(top = 4.dp)
             )
         }
 
@@ -116,13 +119,14 @@ fun SafeContainerTestScreen() {
                 fontSize = 12.sp,
                 color = Color(0xFF4A148C),
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.mpIdentifier("label_compose_mixed_case_title").padding(bottom = 8.dp)
             )
 
             Text(
                 text = "Safe label text",
                 fontSize = 14.sp,
                 modifier = Modifier
+                    .mpIdentifier("label_compose_mixed_case_safe_label")
                     .fillMaxWidth()
                     .background(Color(0xFFE1BEE7), shape = RoundedCornerShape(4.dp))
                     .padding(8.dp)
@@ -133,6 +137,7 @@ fun SafeContainerTestScreen() {
                 value = mixedTextFieldValue,
                 onValueChange = { mixedTextFieldValue = it },
                 modifier = Modifier
+                    .mpIdentifier("text_field_compose_mixed_case_sensitive")
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
                 colors = TextFieldDefaults.colors(
@@ -145,7 +150,7 @@ fun SafeContainerTestScreen() {
                 text = "Text is protected, but TextField is always masked",
                 fontSize = 11.sp,
                 color = Color(0xFF6A1B9A),
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.mpIdentifier("label_compose_mixed_case_note").padding(top = 4.dp)
             )
         }
     }

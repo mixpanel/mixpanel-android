@@ -9,6 +9,8 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import com.mixpanel.android.mpmetrics.MixpanelAPI
 import com.mixpanel.sessionreplaydemo.Constants
+import com.mixpanel.sessionreplaydemo.R
+import com.mixpanel.sessionreplaydemo.applyMpIdentifiers
 import com.mixpanel.sessionreplaydemo.databinding.FragmentNotificationsBinding
 
 class NotificationsFragment : Fragment() {
@@ -29,6 +31,8 @@ class NotificationsFragment : Fragment() {
 
         _binding = FragmentNotificationsBinding.inflate(inflater, container, false)
         val root: View = binding.root
+
+        root.applyMpIdentifiers(R.id.text_notifications to "label_notifications_title")
 
         val textView: TextView = binding.textNotifications
         notificationsViewModel.text.observe(viewLifecycleOwner) {

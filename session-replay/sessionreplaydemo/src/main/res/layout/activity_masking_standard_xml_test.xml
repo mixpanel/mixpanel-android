@@ -18,6 +18,7 @@
             android:layout_marginBottom="20dp">
 
             <TextView
+                android:id="@+id/label_page_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Masking Standard Tests (XML)"
@@ -26,6 +27,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_page_hint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="To see expected results, configure app with Image-only auto-masking."
@@ -44,6 +46,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/label_scenario_1_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="1. Sensitive Container"
@@ -52,6 +55,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_scenario_1_subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="addSensitiveView(container) - All children should be masked"
@@ -70,6 +74,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_sensitive_container_name"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Name: Tyler"
@@ -77,6 +82,7 @@
                 android:layout_marginBottom="6dp" />
 
             <ImageView
+                android:id="@+id/image_sensitive_container_profile"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:src="@drawable/ic_launcher_foreground"
@@ -84,6 +90,7 @@
                 android:layout_marginBottom="6dp" />
 
             <EditText
+                android:id="@+id/text_field_sensitive_container_email"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="Email"
@@ -104,6 +111,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/label_scenario_2_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="2. Insensitive Container"
@@ -112,6 +120,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_scenario_2_subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="addSafeView(container) - Text/Image NOT masked, EditText ALWAYS masked"
@@ -130,6 +139,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_insensitive_container_public"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Public label"
@@ -143,12 +153,14 @@
                 android:layout_marginBottom="6dp">
 
                 <ImageView
+                    android:id="@+id/image_insensitive_container_profile"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
                     android:src="@drawable/ic_launcher_foreground"
                     android:contentDescription="Profile image" />
 
                 <TextView
+                    android:id="@+id/label_insensitive_container_caption"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Visible caption"
@@ -158,6 +170,7 @@
             </LinearLayout>
 
             <EditText
+                android:id="@+id/text_field_insensitive_container_password"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="Password"
@@ -180,6 +193,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/label_scenario_3_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="3. Sensitive Container with Overflow"
@@ -188,6 +202,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_scenario_3_subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="addSensitiveView(container) + clipChildren=false - Overflow Image IS masked (auto-mask), Text is NOT masked. May change to align across platforms."
@@ -210,6 +225,7 @@
                 android:background="#2196F3">
 
                 <TextView
+                    android:id="@+id/label_overflow_inside"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Inside"
@@ -225,6 +241,7 @@
                     android:background="#F44336">
 
                     <TextView
+                        android:id="@+id/label_overflow_outside"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Outside"
@@ -247,6 +264,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/label_scenario_4_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="4. MixpanelMask + MixpanelUnmask"
@@ -255,6 +273,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_scenario_4_subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="addSensitiveView(outer) + addSafeView(inner) - Inner child should be UNmasked"
@@ -273,6 +292,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_mask_inner_unmask_header"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Header (masked)"
@@ -288,6 +308,7 @@
                 android:padding="6dp">
 
                 <TextView
+                    android:id="@+id/label_mask_inner_unmask_public_note"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Public note (unmask inside mask)"
@@ -295,6 +316,7 @@
             </LinearLayout>
 
             <TextView
+                android:id="@+id/label_mask_inner_unmask_footer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Footer (masked)"
@@ -316,6 +338,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/label_scenario_5_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="5. MixpanelMask + MixpanelUnmask with Overflow"
@@ -324,6 +347,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_scenario_5_subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="addSensitiveView(outer) + addSafeView(overflow child) - Overflow Image IS masked (auto-mask), Text is NOT masked. May change to align across platforms."
@@ -346,6 +370,7 @@
                 android:background="#2196F3">
 
                 <TextView
+                    android:id="@+id/label_mask_unmask_overflow_masked"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Masked"
@@ -362,6 +387,7 @@
                     android:background="#4CAF50">
 
                     <TextView
+                        android:id="@+id/label_mask_unmask_overflow_unmasked"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Unmasked"
@@ -384,6 +410,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/label_scenario_6_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="6. MixpanelUnmask + MixpanelMask"
@@ -392,6 +419,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_scenario_6_subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="addSafeView(outer) + addSensitiveView(inner) - Inner child IS masked"
@@ -410,6 +438,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_unmask_inner_mask_public"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Public (visible)"
@@ -425,6 +454,7 @@
                 android:padding="6dp">
 
                 <TextView
+                    android:id="@+id/label_unmask_inner_mask_private"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Private (masked)"
@@ -444,6 +474,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/label_scenario_7_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="7. MixpanelUnmask + TextEntry"
@@ -452,6 +483,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_scenario_7_subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="addSafeView(container) - Labels visible, ALL EditTexts ALWAYS masked (security)"
@@ -470,6 +502,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_text_field_security_username_caption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Username"
@@ -477,6 +510,7 @@
                 android:padding="6dp" />
 
             <EditText
+                android:id="@+id/text_field_security_username"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="tyler@example.com"
@@ -485,6 +519,7 @@
                 android:layout_marginBottom="8dp" />
 
             <TextView
+                android:id="@+id/label_text_field_security_password_caption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Password"
@@ -492,6 +527,7 @@
                 android:padding="6dp" />
 
             <EditText
+                android:id="@+id/text_field_security_password"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="secret123"
@@ -511,6 +547,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/label_scenario_8_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="8. Auto-masking (No Explicit Directives)"
@@ -519,6 +556,7 @@
                 android:layout_marginBottom="4dp" />
 
             <TextView
+                android:id="@+id/label_scenario_8_subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Default behavior - Text, Image, EditText all auto-masked"
@@ -536,6 +574,7 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:id="@+id/label_auto_mask_hello"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Hello World"
@@ -543,6 +582,7 @@
                 android:layout_marginBottom="6dp" />
 
             <ImageView
+                android:id="@+id/image_auto_mask"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:src="@drawable/ic_launcher_foreground"
@@ -550,6 +590,7 @@
                 android:layout_marginBottom="6dp" />
 
             <EditText
+                android:id="@+id/text_field_auto_mask_search"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="Search"

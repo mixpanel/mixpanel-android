@@ -12,6 +12,7 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
+import com.mixpanel.android.identifier.mpIdentifier
 import com.mixpanel.android.mpmetrics.MixpanelAPI
 import com.mixpanel.sessionreplaydemo.databinding.FragmentHomeBinding
 import com.mixpanel.sessionreplaydemo.ui.imageheuristic.ImageHeuristicActivity
@@ -19,6 +20,8 @@ import com.mixpanel.sessionreplaydemo.ui.jokes.JokesActivity
 import com.mixpanel.sessionreplaydemo.ui.maskingstandard.MaskingStandardComposeActivity
 import com.mixpanel.sessionreplaydemo.ui.maskingstandard.MaskingStandardXmlActivity
 import com.mixpanel.sessionreplaydemo.Constants
+import com.mixpanel.sessionreplaydemo.R
+import com.mixpanel.sessionreplaydemo.applyMpIdentifiers
 import com.mixpanel.sessionreplaydemo.ui.safecontainer.SafeContainerTestActivity
 
 class HomeFragment : Fragment() {
@@ -39,6 +42,18 @@ class HomeFragment : Fragment() {
 
         _binding = FragmentHomeBinding.inflate(inflater, container, false)
         val root: View = binding.root
+
+        root.applyMpIdentifiers(
+            R.id.text_home to "label_home_title",
+            R.id.jokesButton to "button_view_jokes",
+            R.id.safeContainerButton to "button_view_safe_container_tests",
+            R.id.imageHeuristicButton to "button_image_heuristic_test",
+            R.id.maskingStandardXmlButton to "button_masking_standard_xml",
+            R.id.maskingStandardComposeButton to "button_masking_standard_compose",
+            R.id.dialogTestButton to "button_show_dialog_centered",
+            R.id.bottomSheetButton to "button_show_bottom_sheet",
+            R.id.topDialogButton to "button_show_dialog_top"
+        )
 
         val textView: TextView = binding.textHome
         //  SensitiveViewManager.addSensitiveView(textView)
@@ -87,6 +102,11 @@ class HomeFragment : Fragment() {
                 .setMessage("This dialog tests that the debug mask overlay appears on top of dialog windows.")
                 .setPositiveButton("OK", null)
                 .show()
+                .applyMpIdentifiers(
+                    title = "label_dialog_centered_title",
+                    message = "label_dialog_centered_message",
+                    positiveButton = "button_dialog_centered_ok"
+                )
         }
 
         // Show a BottomSheetDialog (anchored to bottom)
@@ -104,6 +124,7 @@ class HomeFragment : Fragment() {
                 })
                 // Text - will be auto-masked
                 addView(TextView(requireContext()).apply {
+                    mpIdentifier = "label_bottom_sheet_text"
                     text = "This text should be masked"
                     textSize = 18f
                     setPadding(0, 24, 0, 24)
@@ -135,6 +156,11 @@ class HomeFragment : Fragment() {
                 .setPositiveButton("OK", null)
                 .create()
             dialog.show()
+            dialog.applyMpIdentifiers(
+                title = "label_dialog_top_title",
+                message = "label_dialog_top_message",
+                positiveButton = "button_dialog_top_ok"
+            )
             dialog.window?.let { window ->
                 val params = window.attributes
                 params.gravity = Gravity.TOP
