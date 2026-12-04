@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import android.widget.Button
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import com.mixpanel.android.identifier.MPIdentifier
+import com.mixpanel.android.identifier.mpIdentifierPropKey
 import com.mixpanel.android.sessionreplay.extensions.SensitiveViewNode
 import com.mixpanel.android.sessionreplay.extensions.mpReplaySensitivePropKey
 import com.mixpanel.android.sessionreplay.extensions.mpReplayWireframeTextPropKey
@@ -83,6 +85,8 @@ internal fun interface MaskRegionsListener {
 }
 
 object SensitiveViewManager {
+    private const val MAX_CACHED_IDENTIFIER_MATCHES = 2048
+
     private var _autoMaskedViews = mutableSetOf<AutoMaskedView>()
     private var maskRegionsListener: MaskRegionsListener? = null
 
@@ -115,6 +119,15 @@ object SensitiveViewManager {
     // authored, not scraped, so it is emitted even when the view is masked — see
     // MaskDecision.DECLARED.
     private val declaredWireframeText = Collections.synchronizedMap(WeakHashMap<View, String>())
+
+    // Patterns of the dashboard-managed masking rules in effect for this session. Rules only add
+    // masking: a view whose identifier matches is masked even when the developer marked it safe.
+    @Volatile
+    private var remoteMaskingPatterns: List<String> = emptyList()
+
+    // Identifier -> whether any pattern matches it. The rules do not change during a session, and
+    // identifiers repeat on every capture pass, so a match is computed once per identifier.
+    private val remoteMaskingMatchCache = ConcurrentHashMap<String, Boolean>()
 
     // Use concurrent hash set for faster lookups and better thread safety
     private val _sensitiveClasses =
@@ -173,6 +186,8 @@ object SensitiveViewManager {
      */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     fun deinitialize() {
+        remoteMaskingPatterns = emptyList()
+        remoteMaskingMatchCache.clear()
         sensitiveNodes.clear()
         safeNodes.clear()
         sensitiveViews.clear()
@@ -352,6 +367,26 @@ object SensitiveViewManager {
     fun removeSensitiveView(view: View) = sensitiveViews.remove(view)
 
     private fun containsSensitiveView(view: View): Boolean = sensitiveViews.contains(view)
+
+    /**
+     * Sets the identifier patterns of the remote masking rules for the session. `*` in a pattern
+     * stands for any run of characters; see [MPIdentifier.matches].
+     */
+    internal fun setRemoteMaskingPatterns(patterns: List<String>) {
+        remoteMaskingMatchCache.clear()
+        remoteMaskingPatterns = patterns.filter { it.isNotEmpty() }.distinct()
+    }
+
+    private fun isMaskedByRemoteRule(identifier: String?): Boolean {
+        val patterns = remoteMaskingPatterns
+        if (identifier == null || patterns.isEmpty()) return false
+
+        remoteMaskingMatchCache[identifier]?.let { return it }
+        val isMatch = patterns.any { MPIdentifier.matches(it, identifier) }
+        if (remoteMaskingMatchCache.size >= MAX_CACHED_IDENTIFIER_MATCHES) remoteMaskingMatchCache.clear()
+        remoteMaskingMatchCache[identifier] = isMatch
+        return isMatch
+    }
 
     fun addSafeView(view: View) = safeViews.add(view)
 
@@ -576,7 +611,15 @@ object SensitiveViewManager {
         // configuration lookup is cheap in isolation, but this runs for every semantics node and
         // the enabled path previously repeated the same reads in collectWireframeForNode.
         val isInputField = config.getOrNull(SemanticsProperties.EditableText) != null
-        val sensitivity = config.isSensitiveView()
+        val hasRemoteMaskingRules = remoteMaskingPatterns.isNotEmpty()
+        val identifier = if (hasRemoteMaskingRules || wireframeOut != null) {
+            MPIdentifier.sanitized(
+                config.getOrNull(mpIdentifierPropKey) ?: config.getOrNull(SemanticsProperties.TestTag)
+            )
+        } else {
+            null
+        }
+        val sensitivity = if (isMaskedByRemoteRule(identifier)) true else config.isSensitiveView()
         val needsText = AutoMaskedView.Text in autoMaskedViews || wireframeOut != null
         val needsImage = AutoMaskedView.Image in autoMaskedViews
         val semanticsText = if (needsText || needsImage) {
@@ -679,6 +722,7 @@ object SensitiveViewManager {
                     effectiveAncestor,
                     semanticsText,
                     contentDescriptions,
+                    identifier,
                     wireframeOut
                 )
             }
@@ -701,6 +745,7 @@ object SensitiveViewManager {
         maskedAncestor: MaskDecision?,
         semanticsText: List<AnnotatedString>?,
         contentDescriptions: List<String>?,
+        identifier: String?,
         wireframeOut: MutableList<WireframeElement>
     ) {
         if (declaredText != null) {
@@ -709,7 +754,7 @@ object SensitiveViewManager {
             // summary. Masking still grays the pixels via the mask region recorded by
             // traverseSemanticsNode.
             wireframeOut.add(
-                WireframeElement.fromRect(type, declaredText, rect, MaskDecision.DECLARED)
+                WireframeElement.fromRect(type, declaredText, rect, MaskDecision.DECLARED, identifier)
             )
             return
         }
@@ -735,7 +780,7 @@ object SensitiveViewManager {
         // unmasked content that merely happened to have nothing to say.
         val wireDecision = if (isMasked) maskDecision.toWire() else (maskedAncestor ?: MaskDecision.NONE)
 
-        wireframeOut.add(WireframeElement.fromRect(type, visibleText, rect, wireDecision))
+        wireframeOut.add(WireframeElement.fromRect(type, visibleText, rect, wireDecision, identifier))
     }
 
     private fun SemanticsConfiguration.hasImage(
@@ -924,7 +969,8 @@ object SensitiveViewManager {
                 return SubviewSummary(hasActiveTransition = true)
             }
 
-            val isExplicitlySensitive = containsSensitiveView(currentView)
+            val remoteIdentifier = if (remoteMaskingPatterns.isNotEmpty()) MPIdentifier.resolve(currentView) else null
+            val isExplicitlySensitive = containsSensitiveView(currentView) || isMaskedByRemoteRule(remoteIdentifier)
             val isClassSensitive = isViewClassSensitive(currentView::class.java)
             val isInputField = EditText::class.java.isAssignableFrom(currentView::class.java)
 
@@ -950,6 +996,11 @@ object SensitiveViewManager {
             val declaredText = if (wireframeOut != null) wireframeTextFor(currentView) else null
             val wireframeType = if (wireframeOut != null) classifyAndroidView(currentView) else null
             val wantsWireframeElement = declaredText != null || wireframeType != null
+            val viewIdentifier = when {
+                remoteMaskingPatterns.isNotEmpty() -> remoteIdentifier
+                wantsWireframeElement -> MPIdentifier.resolve(currentView)
+                else -> null
+            }
 
             // getGlobalVisibleRect walks the parent chain and applies its effective clipping,
             // making it the priciest per-view call in this loop — and with the default
@@ -1016,14 +1067,15 @@ object SensitiveViewManager {
                             wireframeType ?: WireframeType.Text,
                             declaredText,
                             visibleRect,
-                            MaskDecision.DECLARED
+                            MaskDecision.DECLARED,
+                            viewIdentifier
                         )
                     )
                 } else if (wireframeType != null) {
                     // Keep the element so layout is visible; drop content when masked.
                     val text = extractAndroidViewText(currentView, wasMasked)
                     wireframeOut.add(
-                        WireframeElement.fromRect(wireframeType, text, visibleRect, wireDecision)
+                        WireframeElement.fromRect(wireframeType, text, visibleRect, wireDecision, viewIdentifier)
                     )
                 }
             }

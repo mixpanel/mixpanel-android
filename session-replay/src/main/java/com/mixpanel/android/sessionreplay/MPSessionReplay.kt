@@ -10,6 +10,8 @@ import com.mixpanel.android.sessionreplay.logging.Logger
 import com.mixpanel.android.sessionreplay.logging.PrintDebugLogging
 import com.mixpanel.android.sessionreplay.models.MPSessionReplayConfig
 import com.mixpanel.android.sessionreplay.models.RemoteSettingsMode
+import com.mixpanel.android.sessionreplay.network.MaskingRule
+import com.mixpanel.android.sessionreplay.sensitive_views.SensitiveViewManager
 import com.mixpanel.android.sessionreplay.services.RemoteSettingsResult
 import com.mixpanel.android.sessionreplay.services.RemoteSettingsService
 import com.mixpanel.android.sessionreplay.models.RecordingEventTrigger
@@ -40,7 +42,8 @@ sealed class MPSessionReplayError : Exception() {
 internal data class ResolvedRemoteSettings(
     val isRecordingEnabled: Boolean,
     val config: MPSessionReplayConfig,
-    val recordingEventTriggers: Map<String, RecordingEventTrigger>?
+    val recordingEventTriggers: Map<String, RecordingEventTrigger>?,
+    val maskingRules: List<MaskingRule> = emptyList()
 )
 
 open class MPSessionReplay {
@@ -191,6 +194,11 @@ object SessionReplayManager {
                             completion(Result.failure(MPSessionReplayError.Disabled(error)))
                         }
                         else -> {
+                            // Before the instance exists: its lifecycle observer can start capturing
+                            // as soon as it is created.
+                            SensitiveViewManager.setRemoteMaskingPatterns(
+                                resolvedSettings.maskingRules.filter { it.enabled }.map { it.pattern }
+                            )
                             instance = MPSessionReplayInstance(appContext, token, distinctId, resolvedSettings.config)
                             setupEventTriggers(resolvedSettings.recordingEventTriggers)
                             completion(Result.success(instance))
@@ -221,7 +229,8 @@ object SessionReplayManager {
         RemoteSettingsMode.DISABLED -> ResolvedRemoteSettings(
             isRecordingEnabled = remoteSettings.isRecordingEnabled,
             config = applyWireframeKillSwitch(config, remoteSettings),
-            recordingEventTriggers = null // Ignored in DISABLED mode
+            recordingEventTriggers = null, // Ignored in DISABLED mode
+            maskingRules = emptyList() // Ignored in DISABLED mode
         )
 
         RemoteSettingsMode.STRICT -> if (remoteSettings.isFromCache || remoteSettings.sdkConfig == null) {
@@ -231,14 +240,16 @@ object SessionReplayManager {
             ResolvedRemoteSettings(
                 isRecordingEnabled = remoteSettings.isRecordingEnabled,
                 config = applyRemoteConfigValues(config, remoteSettings),
-                recordingEventTriggers = remoteSettings.sdkConfig.recordingEventTriggers
+                recordingEventTriggers = remoteSettings.sdkConfig.recordingEventTriggers,
+                maskingRules = remoteSettings.sdkConfig.maskingRules.orEmpty()
             )
         }
 
         RemoteSettingsMode.FALLBACK -> ResolvedRemoteSettings(
             isRecordingEnabled = remoteSettings.isRecordingEnabled,
             config = applyRemoteConfigValues(config, remoteSettings),
-            recordingEventTriggers = remoteSettings.sdkConfig?.recordingEventTriggers
+            recordingEventTriggers = remoteSettings.sdkConfig?.recordingEventTriggers,
+            maskingRules = remoteSettings.sdkConfig?.maskingRules.orEmpty()
         )
     }
 
@@ -402,7 +413,13 @@ object SessionReplayManager {
     internal fun validateServerUrl(url: String): Result<String> {
         val trimmedUrl = url.trim()
 
-        if (!trimmedUrl.startsWith("https://")) {
+        // Plain http is accepted only for a local test server (see the demo app's serverUrl).
+        val isLoopbackHttp =
+            trimmedUrl.startsWith("http://") &&
+                runCatching { URL(trimmedUrl).host in setOf("localhost", "127.0.0.1", "10.0.2.2") }
+                    .getOrDefault(false)
+
+        if (!trimmedUrl.startsWith("https://") && !isLoopbackHttp) {
             return Result.failure(
                 IllegalArgumentException("MPSessionReplayConfig.serverUrl must start with https://")
             )

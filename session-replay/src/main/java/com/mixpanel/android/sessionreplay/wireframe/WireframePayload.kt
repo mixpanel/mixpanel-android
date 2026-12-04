@@ -23,10 +23,12 @@ data class WireframePayload(
  *  - `text`: visible label or content description. `null` for input fields, masked elements,
  *    and elements with no text. Truncated to 49 chars + "…" when longer.
  *  - `bounds`: `[x, y, w, h]` in window-relative pixels.
+ *  - `id`: the view's `MPIdentifier`, omitted when the view has none.
  */
 @Serializable
 data class WireframeElementJson(
     val role: String,
     val text: String?,
-    val bounds: List<Int>
+    val bounds: List<Int>,
+    val id: String? = null
 )

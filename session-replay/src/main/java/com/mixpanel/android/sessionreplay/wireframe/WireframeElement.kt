@@ -54,6 +54,9 @@ enum class WireframeType {
  * [maskDecision] records why (if at all) the element's text was transformed by the
  * masking pipeline. Not serialized to the wire format.
  *
+ * [id] is the view's `MPIdentifier`, which the dashboard shows when a masking rule is picked. It
+ * is developer-authored and is sent as is, so it is never derived from content.
+ *
  * [MaskDecision.DECLARED] marks text authored by the developer via
  * `mpWireframeText(...)` rather than scraped from the view. Declared text is
  * exempt from the Layer 2 geometric strip (including the view's own mask region) so it
@@ -69,14 +72,16 @@ data class WireframeElement(
     val y: Int,
     val w: Int,
     val h: Int,
-    val maskDecision: MaskDecision = MaskDecision.NONE
+    val maskDecision: MaskDecision = MaskDecision.NONE,
+    val id: String? = null
 ) {
     companion object {
         fun fromRect(
             type: WireframeType,
             text: String?,
             rect: Rect,
-            maskDecision: MaskDecision = MaskDecision.NONE
+            maskDecision: MaskDecision = MaskDecision.NONE,
+            id: String? = null
         ): WireframeElement =
             WireframeElement(
                 type = type,
@@ -85,7 +90,8 @@ data class WireframeElement(
                 y = rect.top,
                 w = rect.width(),
                 h = rect.height(),
-                maskDecision = maskDecision
+                maskDecision = maskDecision,
+                id = id
             )
     }
 }

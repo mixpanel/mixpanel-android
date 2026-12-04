@@ -105,7 +105,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.curtains)
     implementation(libs.androidx.ui.android)
-    implementation(libs.mixpanel.android.common)
+    implementation(project(":common"))
 
     // Test dependencies
     testImplementation(libs.test.junit)

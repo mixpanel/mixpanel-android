@@ -324,7 +324,8 @@ class WireframeEmitter(
         return WireframeElementJson(
             role = type.wireName(),
             text = cleanText,
-            bounds = scaledBounds(density)
+            bounds = scaledBounds(density),
+            id = id
         )
     }
 
@@ -334,7 +335,8 @@ class WireframeEmitter(
             role = type.wireName(),
             text = cleanText,
             bounds = scaledBounds(density),
-            maskDecision = maskDecision
+            maskDecision = maskDecision,
+            id = id
         )
     }
 

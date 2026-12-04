@@ -29,7 +29,8 @@ data class WireframeDebugSnapshot(
         val role: String,
         val text: String?,
         val bounds: List<Int>,
-        val maskDecision: MaskDecision
+        val maskDecision: MaskDecision,
+        val id: String? = null
     )
 
     /** Serializes this snapshot to a JSON string. */

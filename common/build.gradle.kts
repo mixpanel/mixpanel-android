@@ -60,6 +60,11 @@ dependencies {
     implementation("androidx.annotation:annotation:1.7.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
 
+    // Only the Compose `Modifier.mpIdentifier` extension needs Compose. It is compileOnly so apps
+    // without Compose are not forced to take it; apps that call the extension have it already.
+    compileOnly(platform(libs.androidx.compose.bom))
+    compileOnly(libs.androidx.compose.ui)
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
 }
