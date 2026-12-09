@@ -68,13 +68,19 @@ class RecordingEventTriggerEvaluator(
     private fun passesPropertyFilters(
         filters: JsonElement,
         properties: JSONObject
-    ): Boolean = try {
-        val rule = JsonLogicParser.parse(filters.toString())
-        val result = JsonLogicEvaluator.evaluate(rule, properties)
-        result as? Boolean ?: false
-    } catch (e: Exception) {
-        // Log error and fail closed (don't start recording on filter errors)
-        Logger.error("[SessionReplay] JSONLogic evaluation error: ${e.message}")
-        false
+    ): Boolean {
+        if (!TriggerRuleLimits.isWithinLimits(filters)) {
+            Logger.error("[SessionReplay] Property filters exceed the allowed nesting depth or size")
+            return false
+        }
+        return try {
+            val rule = JsonLogicParser.parse(filters.toString())
+            val result = JsonLogicEvaluator.evaluate(rule, properties)
+            result as? Boolean ?: false
+        } catch (e: Throwable) {
+            // Log error and fail closed (don't start recording on filter errors)
+            Logger.error("[SessionReplay] JSONLogic evaluation error: ${e.message}")
+            false
+        }
     }
 }
