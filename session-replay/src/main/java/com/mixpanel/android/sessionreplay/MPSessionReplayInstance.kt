@@ -22,6 +22,7 @@ import com.mixpanel.android.sessionreplay.network.NetworkMonitor
 import com.mixpanel.android.sessionreplay.sensitive_views.SensitiveViewManager
 import com.mixpanel.android.sessionreplay.services.EventService
 import com.mixpanel.android.sessionreplay.services.FlushService
+import com.mixpanel.android.sessionreplay.tracking.CaptureRootSelector
 import com.mixpanel.android.sessionreplay.tracking.EventPublisher
 import com.mixpanel.android.sessionreplay.tracking.ScreenRecorder
 import com.mixpanel.android.sessionreplay.tracking.TouchEventListener
@@ -467,11 +468,10 @@ class MPSessionReplayInstance internal constructor(
 
     private suspend fun captureScreenshot(initial: Boolean): Boolean {
         var captured = false
-        // Filter out debug overlay windows — they have their own surface and
-        // must not be selected as the capture target.
-        val rootViews = Curtains.rootViews
-        rootViews.lastOrNull { it !is DebugMaskOverlayView }?.let { view ->
-            val fullScreenView = rootViews.firstOrNull { it !is DebugMaskOverlayView }
+        // Only a shown window of a started activity is captured: the mask walk skips anything
+        // else, so drawing it would upload unmasked content. Debug overlay windows are excluded
+        // because they have their own surface.
+        CaptureRootSelector.select(Curtains.rootViews)?.let { (view, fullScreenView) ->
             val screenshotVariant = if (initial) "initial" else "incremental"
             val beforeCapture = System.currentTimeMillis()
             val screenshot = ScreenRecorder.shared.captureScreenshot(view, fullScreenView)
