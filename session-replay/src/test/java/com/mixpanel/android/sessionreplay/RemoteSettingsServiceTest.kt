@@ -513,4 +513,79 @@ class RemoteSettingsServiceTest {
             queryItems
         )
     }
+
+    private fun deeplyNestedFilters(levels: Int): String =
+        "{\"and\":[".repeat(levels) + "true" + "]}".repeat(levels)
+
+    @Test
+    fun testTriggerNestedPastTheLimitIsDroppedAndNotCached() = runTest {
+        val responseJson = """{"recording": {"is_enabled": true}, "sdk_config": {"config": {"recording_event_triggers": {
+            "hostile": {"percentage": 100.0, "property_filters": ${deeplyNestedFilters(35)}},
+            "benign": {"percentage": 50.0}
+        }}}}"""
+        coEvery { mockNetwork.performAPIRequestWithResponse(any()) } returns Result.success(responseJson)
+        val cachedConfig = slot<String>()
+        every { mockEditor.putString("mp_sr_recording_${testToken}_sdk_config", capture(cachedConfig)) } returns mockEditor
+
+        val result = remoteSettingsService.fetchRemoteSettings(testToken)
+
+        assertTrue(result.isRecordingEnabled)
+        assertFalse(result.isFromCache)
+        assertEquals(setOf("benign"), result.sdkConfig?.recordingEventTriggers?.keys)
+        assertFalse(cachedConfig.captured.contains("hostile"))
+        assertTrue(cachedConfig.captured.contains("benign"))
+    }
+
+    @Test
+    fun testExtremelyDeepSettingsResponseIsRejectedAndNothingIsCached() = runTest {
+        val responseJson = """{"recording": {"is_enabled": true}, "sdk_config": {"config": {"recording_event_triggers": {
+            "hostile": {"percentage": 100.0, "property_filters": ${deeplyNestedFilters(200_000)}}
+        }}}}"""
+        coEvery { mockNetwork.performAPIRequestWithResponse(any()) } returns Result.success(responseJson)
+        every { mockSharedPreferences.contains(any()) } returns false
+        every { mockSharedPreferences.getString("mp_sr_recording_${testToken}_sdk_config", null) } returns null
+
+        val result = remoteSettingsService.fetchRemoteSettings(testToken)
+
+        assertTrue(result.isFromCache)
+        assertEquals(null, result.sdkConfig)
+        verify(exactly = 0) { mockEditor.putString(any(), any()) }
+    }
+
+    @Test
+    fun testTriggerWithTypicalFiltersIsKept() = runTest {
+        val filters = """{"and":[{"===":[{"var":"plan"},"pro"]},{">":[{"var":"count"},3]}]}"""
+        val responseJson = """{"recording": {"is_enabled": true}, "sdk_config": {"config": {"recording_event_triggers": {
+            "purchase": {"percentage": 100.0, "property_filters": $filters}
+        }}}}"""
+        coEvery { mockNetwork.performAPIRequestWithResponse(any()) } returns Result.success(responseJson)
+
+        val result = remoteSettingsService.fetchRemoteSettings(testToken)
+
+        assertEquals(setOf("purchase"), result.sdkConfig?.recordingEventTriggers?.keys)
+    }
+
+    @Test
+    fun testOutOfMemoryErrorFromNetworkFallsBackToCache() = runTest {
+        coEvery { mockNetwork.performAPIRequestWithResponse(any()) } throws OutOfMemoryError("test")
+        every { mockSharedPreferences.contains(any()) } returns false
+        every { mockSharedPreferences.getString("mp_sr_recording_${testToken}_sdk_config", null) } returns null
+
+        val result = remoteSettingsService.fetchRemoteSettings(testToken)
+
+        assertTrue(result.isFromCache)
+    }
+
+    @Test
+    fun testTriggerNestedPastTheLimitInCachedConfigIsDropped() = runTest {
+        coEvery { mockNetwork.performAPIRequestWithResponse(any()) } returns Result.failure(Exception("Network error"))
+        every { mockSharedPreferences.contains(any()) } returns false
+        every { mockSharedPreferences.getString("mp_sr_recording_${testToken}_sdk_config", null) } returns
+            """{"recording_event_triggers":{"hostile":{"percentage":100.0,"property_filters":${deeplyNestedFilters(35)}}}}"""
+
+        val result = remoteSettingsService.fetchRemoteSettings(testToken)
+
+        assertTrue(result.isFromCache)
+        assertTrue(result.sdkConfig?.recordingEventTriggers?.isEmpty() == true)
+    }
 }
