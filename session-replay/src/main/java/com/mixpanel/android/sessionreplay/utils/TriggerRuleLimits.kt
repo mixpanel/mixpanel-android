@@ -55,7 +55,9 @@ internal object TriggerRuleLimits {
             // time, so only containers count toward the node limit.
             if (++nodeCount > MAX_NODE_COUNT) return false
             if (depth > MAX_NESTING_DEPTH) return false
-            children.forEach { pendingElements.addLast(it to depth + 1) }
+            children.forEach {
+                if (it is JsonObject || it is JsonArray) pendingElements.addLast(it to depth + 1)
+            }
         }
         return true
     }

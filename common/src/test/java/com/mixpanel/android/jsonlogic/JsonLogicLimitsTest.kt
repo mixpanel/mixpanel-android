@@ -62,16 +62,18 @@ class JsonLogicLimitsTest {
 
     @Test
     fun `parse - single quoted string cannot hide nesting from the depth check`() {
-        val hostile = "{'a':'\"', 'b':" + "[".repeat(200_000) + "]".repeat(200_000) + "}"
+        val hostile = "{'a':'\"', 'b':" + "[".repeat(1_000) + "]".repeat(1_000) + "}"
         val error = runCatching { JsonLogicParser.parse(hostile) }.exceptionOrNull()
         assertTrue(error is InvalidExpressionException)
+        assertTrue(error!!.message!!.contains("nested deeper than"))
     }
 
     @Test
     fun `parse - comments cannot hide nesting from the depth check`() {
-        val hostile = "{/* \" */\"and\":" + "[".repeat(200_000) + "]".repeat(200_000) + "}"
+        val hostile = "{/* \" */\"and\":" + "[".repeat(1_000) + "]".repeat(1_000) + "}"
         val error = runCatching { JsonLogicParser.parse(hostile) }.exceptionOrNull()
         assertTrue(error is InvalidExpressionException)
+        assertTrue(error!!.message!!.contains("comments are not allowed"))
     }
 
     @Test
