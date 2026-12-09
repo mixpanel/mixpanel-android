@@ -118,6 +118,43 @@ public class MPDbAdapterHardeningTest {
   }
 
   @Test
+  public void batchByteBudgetCountsTheArrayBracketsAndCommas() throws JSONException {
+    final int recordBytes = MPDbAdapter.MAX_BATCH_BYTES / 2;
+    mAdapter.addJSON(recordOfExactBytes(recordBytes), TOKEN, MPDbAdapter.Table.EVENTS);
+    mAdapter.addJSON(recordOfExactBytes(recordBytes), TOKEN, MPDbAdapter.Table.EVENTS);
+
+    final String[] batch = mAdapter.generateDataString(MPDbAdapter.Table.EVENTS, TOKEN);
+
+    assertTrue(
+        "batch of " + batch[1].length() + " bytes is over budget",
+        batch[1].getBytes(StandardCharsets.UTF_8).length <= MPDbAdapter.MAX_BATCH_BYTES);
+  }
+
+  @Test
+  public void rowLeftOutOfAByteLimitedBatchIsKeptWhenTheClockMovedBack() throws JSONException {
+    final int recordBytes = MPDbAdapter.MAX_BATCH_BYTES / 2 + 100_000;
+    final long now = System.currentTimeMillis();
+    insertRawRow(MPDbAdapter.Table.EVENTS, recordOfExactBytes(recordBytes).put("n", 0).toString(), now);
+    // the clock moved back before the second insert
+    insertRawRow(MPDbAdapter.Table.EVENTS, recordOfExactBytes(recordBytes).put("n", 1).toString(), now - 60_000);
+
+    assertEquals(2, drainQueue(MPDbAdapter.Table.EVENTS));
+  }
+
+  @Test
+  public void rowLeftOutOfACountLimitedBatchIsKeptWhenTheClockMovedBack() throws JSONException {
+    final int batchSize = MPConfig.getInstance(mContext, null).getFlushBatchSize();
+    final long now = System.currentTimeMillis();
+    insertRawRow(MPDbAdapter.Table.EVENTS, new JSONObject().put("n", 0).toString(), now);
+    // the clock moved back, then a full batch of rows was queued
+    for (int i = 1; i <= batchSize; i++) {
+      insertRawRow(MPDbAdapter.Table.EVENTS, new JSONObject().put("n", i).toString(), now - 60_000);
+    }
+
+    assertEquals(batchSize + 1, drainQueue(MPDbAdapter.Table.EVENTS));
+  }
+
+  @Test
   public void batchAlwaysIncludesAtLeastOneRecord() throws JSONException {
     mAdapter.addJSON(recordOfExactBytes(MPDbAdapter.MAX_RECORD_BYTES), TOKEN, MPDbAdapter.Table.EVENTS);
     mAdapter.addJSON(recordOfExactBytes(MPDbAdapter.MAX_RECORD_BYTES), TOKEN, MPDbAdapter.Table.EVENTS);
@@ -226,15 +263,34 @@ public class MPDbAdapterHardeningTest {
     insertRawRow(table, TOKEN, data);
   }
 
+  private void insertRawRow(MPDbAdapter.Table table, String data, long createdAt) {
+    insertRawRow(table, TOKEN, data, createdAt);
+  }
+
   private void insertRawRow(MPDbAdapter.Table table, String token, String data) {
+    insertRawRow(table, token, data, System.currentTimeMillis());
+  }
+
+  private void insertRawRow(MPDbAdapter.Table table, String token, String data, long createdAt) {
     openDatabase(
         db -> {
           final ContentValues values = new ContentValues();
           values.put(MPDbAdapter.KEY_DATA, data);
-          values.put(MPDbAdapter.KEY_CREATED_AT, System.currentTimeMillis());
+          values.put(MPDbAdapter.KEY_CREATED_AT, createdAt);
           values.put(MPDbAdapter.KEY_TOKEN, token);
           db.insert(table.getName(), null, values);
         });
+  }
+
+  // Sends and cleans up batches the way a successful flush does, returning how many records went out
+  private int drainQueue(MPDbAdapter.Table table) throws JSONException {
+    int sent = 0;
+    String[] batch;
+    while ((batch = mAdapter.generateDataString(table, TOKEN)) != null) {
+      sent += new JSONArray(batch[1]).length();
+      mAdapter.cleanupEvents(batch[0], table, TOKEN);
+    }
+    return sent;
   }
 
   private void dropTable(MPDbAdapter.Table table) {

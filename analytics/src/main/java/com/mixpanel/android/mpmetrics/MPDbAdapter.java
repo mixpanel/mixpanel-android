@@ -703,17 +703,18 @@ import com.mixpanel.android.util.MPLog;
             try {
                 final SQLiteDatabase db = mDb.getReadableDatabase();
                 // An oversized row must not reach the cursor: it can exceed the CursorWindow and
-                // make the whole read fail, so only its length is selected.
+                // make the whole read fail, so only its length is selected. Rows are read in _id
+                // order because cleanupEvents deletes every _id <= last_id once the batch is sent.
                 final String rawDataQuery =
                         "SELECT _id, CASE WHEN " + OVERSIZED_RECORD_CONDITION + " THEN NULL ELSE " + KEY_DATA +
-                        " END FROM " + tableName + " WHERE " + KEY_TOKEN + " = ? ORDER BY " + KEY_CREATED_AT +
+                        " END FROM " + tableName + " WHERE " + KEY_TOKEN + " = ? ORDER BY _id" +
                         " ASC LIMIT " + Integer.toString(mDb.mConfig.getFlushBatchSize());
 
                 boolean removedUnusableRows;
                 do {
                     final List<String> unusableRowIds = new ArrayList<>();
                     final JSONArray arr = new JSONArray();
-                    int batchBytes = 0;
+                    int batchBytes = 1; // the opening bracket
                     last_id = null;
 
                     c = db.rawQuery(rawDataQuery, new String[] {token});
@@ -725,7 +726,7 @@ import com.mixpanel.android.util.MPLog;
                                 unusableRowIds.add(rowId);
                                 continue;
                             }
-                            final int rowBytes = utf8Length(rowData);
+                            final int rowBytes = utf8Length(rowData) + 1; // plus a comma or the closing bracket
                             if (arr.length() > 0 && batchBytes + rowBytes > MAX_BATCH_BYTES) {
                                 break;
                             }
