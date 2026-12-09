@@ -128,7 +128,7 @@ public class MixpanelBasicTest {
   }
 
   @Test
-  public void testLooperDestruction() {
+  public void testWorkerSurvivesRuntimeException() {
     final BlockingQueue<JSONObject> messages = new LinkedBlockingQueue<JSONObject>();
 
     final MPDbAdapter explodingDb =
@@ -172,14 +172,17 @@ public class MixpanelBasicTest {
       assertNotNull("should found", found);
 
       Thread.sleep(1000);
-      assertTrue(explodingMessages.isDead());
+      assertFalse(explodingMessages.isDead());
 
       mixpanel.track("event2", null);
-      JSONObject shouldntFind = messages.poll(POLL_WAIT_SECONDS, TimeUnit.SECONDS);
-      assertNull(shouldntFind);
-      assertTrue(explodingMessages.isDead());
+      JSONObject stillServed = messages.poll(POLL_WAIT_SECONDS, TimeUnit.SECONDS);
+      assertNotNull("the worker keeps handling messages after one threw", stillServed);
+      assertEquals("event2", stillServed.getString("event"));
+      assertFalse(explodingMessages.isDead());
     } catch (InterruptedException e) {
       fail("Unexpected interruption");
+    } catch (JSONException e) {
+      fail("Unexpected JSON failure");
     }
   }
 
