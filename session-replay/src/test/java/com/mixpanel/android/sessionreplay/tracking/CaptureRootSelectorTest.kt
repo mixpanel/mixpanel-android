@@ -101,7 +101,7 @@ class CaptureRootSelectorTest {
     }
 
     @Test
-    fun select_fullScreenViewIsFirstShownRoot_whenFirstRootIsHidden() {
+    fun select_fullScreenViewIsFirstRoot_whenFirstRootIsHidden() {
         val hiddenFirst = FakeRoot(context, shown = false)
         val shownMiddle = FakeRoot(context)
         val shownLast = FakeRoot(context)
@@ -109,7 +109,7 @@ class CaptureRootSelectorTest {
         val target = CaptureRootSelector.select(listOf(hiddenFirst, shownMiddle, shownLast))
 
         assertSame(shownLast, target!!.rootView)
-        assertSame(shownMiddle, target.fullScreenView)
+        assertSame(hiddenFirst, target.fullScreenView)
     }
 
     @Test
@@ -128,6 +128,19 @@ class CaptureRootSelectorTest {
         assertTrue(CaptureRootSelector.isCapturable(FakeRoot(context)))
         assertFalse(CaptureRootSelector.isCapturable(FakeRoot(context, shown = false)))
         assertFalse(CaptureRootSelector.isCapturable(FakeRoot(context, windowVisibilityValue = View.INVISIBLE)))
+    }
+
+    @Test
+    fun select_keepsFirstRootAsFullScreenView_whenItIsNotCapturable() {
+        // Touches are offset by the first root (TouchEventRecorder.windowOffsetProvider), so the
+        // dialog must still be placed in that root's space, even when the root itself isn't drawn.
+        val transparentActivityRoot = FakeRoot(context).apply { alpha = 0f }
+        val dialog = FakeRoot(context)
+
+        val target = CaptureRootSelector.select(listOf(transparentActivityRoot, dialog))
+
+        assertSame(dialog, target!!.rootView)
+        assertSame(transparentActivityRoot, target.fullScreenView)
     }
 
     @Test

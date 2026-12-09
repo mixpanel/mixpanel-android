@@ -9,7 +9,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.mixpanel.android.sessionreplay.debug.DebugMaskOverlayView
 
 /**
- * A capture target: the window to render, plus the first visible window, which defines the
+ * A capture target: the window to render, plus the first window, which defines the
  * full-screen coordinate space when [rootView] is a sub-window such as a dialog.
  */
 internal data class CaptureTarget(
@@ -28,11 +28,15 @@ internal object CaptureRootSelector {
     /**
      * Picks the topmost capturable window from [rootViews], ordered bottom to top as in
      * `Curtains.rootViews`. Returns null when no window is capturable.
+     *
+     * The full-screen reference is the first window whether or not it is capturable: it is
+     * only measured, never drawn, and touches are offset by the same window
+     * (`TouchEventRecorder.windowOffsetProvider`), so frames and touches share one space.
      */
     fun select(rootViews: List<View>): CaptureTarget? {
-        val candidates = rootViews.filter { it !is DebugMaskOverlayView && isCapturable(it) }
-        val rootView = candidates.lastOrNull() ?: return null
-        return CaptureTarget(rootView, candidates.first())
+        val windows = rootViews.filter { it !is DebugMaskOverlayView }
+        val rootView = windows.lastOrNull { isCapturable(it) } ?: return null
+        return CaptureTarget(rootView, windows.first())
     }
 
     /**
