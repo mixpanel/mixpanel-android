@@ -346,4 +346,129 @@ public class JsonUtilsTest {
         Map<String, MixpanelFlagVariant> result = JsonUtils.parseFlagsResponse(response);
         assertTrue(result.isEmpty());
     }
+
+    // Nesting depth limits
+
+    private static JSONArray nestedArrays(int depth) throws JSONException {
+        JSONArray innermost = new JSONArray();
+        JSONArray current = innermost;
+        for (int i = 1; i < depth; i++) {
+            JSONArray parent = new JSONArray();
+            parent.put(current);
+            current = parent;
+        }
+        return current;
+    }
+
+    private static String repeat(String text, int count) {
+        StringBuilder builder = new StringBuilder(text.length() * count);
+        for (int i = 0; i < count; i++) {
+            builder.append(text);
+        }
+        return builder.toString();
+    }
+
+    @Test
+    public void testParseJsonValueRejectsVeryDeepNesting() throws JSONException {
+        try {
+            JsonUtils.parseJsonValue(nestedArrays(10_000));
+            fail("Expected JSONException for 10,000 levels of nesting");
+        } catch (JSONException expected) {
+            // rejected without a StackOverflowError
+        }
+    }
+
+    @Test
+    public void testParseJsonValueAcceptsNestingAtLimitAndRejectsOneBeyond() throws JSONException {
+        assertNotNull(JsonUtils.parseJsonValue(nestedArrays(JsonUtils.MAX_NESTING_DEPTH)));
+        try {
+            JsonUtils.parseJsonValue(nestedArrays(JsonUtils.MAX_NESTING_DEPTH + 1));
+            fail("Expected JSONException one level beyond the limit");
+        } catch (JSONException expected) {
+            // rejected
+        }
+    }
+
+    @Test
+    public void testParseJsonValueRejectsDeepNestingThroughObjects() throws JSONException {
+        JSONObject current = new JSONObject();
+        for (int i = 0; i < 10_000; i++) {
+            current = new JSONObject().put("k", current);
+        }
+        try {
+            JsonUtils.parseJsonValue(current);
+            fail("Expected JSONException for deeply nested objects");
+        } catch (JSONException expected) {
+            // rejected
+        }
+    }
+
+    @Test
+    public void testParseFlagsResponseSkipsOnlyTheTooDeepFlag() throws JSONException {
+        JSONObject deepFlag = new JSONObject()
+                .put("variant_key", "deep")
+                .put("variant_value", nestedArrays(10_000));
+        JSONObject normalFlag = new JSONObject()
+                .put("variant_key", "normal")
+                .put("variant_value", new JSONObject().put("nested", new JSONArray().put(1).put("two")));
+        JSONObject response = new JSONObject().put("flags",
+                new JSONObject().put("deep_flag", deepFlag).put("normal_flag", normalFlag));
+
+        Map<String, MixpanelFlagVariant> result = JsonUtils.parseFlagsResponse(response);
+
+        assertEquals(1, result.size());
+        assertEquals("normal", result.get("normal_flag").key);
+    }
+
+    @Test
+    public void testIsWithinNestingLimitRejectsTenThousandLevels() {
+        assertFalse(JsonUtils.isWithinNestingLimit(repeat("[", 10_000) + repeat("]", 10_000), 64));
+        assertFalse(JsonUtils.isWithinNestingLimit(repeat("{\"a\":", 10_000) + "1" + repeat("}", 10_000), 64));
+    }
+
+    @Test
+    public void testIsWithinNestingLimitBoundary() {
+        assertTrue(JsonUtils.isWithinNestingLimit(repeat("[", 64) + repeat("]", 64), 64));
+        assertFalse(JsonUtils.isWithinNestingLimit(repeat("[", 65) + repeat("]", 65), 64));
+    }
+
+    @Test
+    public void testIsWithinNestingLimitAcceptsTypicalFlagsResponse() {
+        String json = "{\"flags\":{\"f\":{\"variant_key\":\"a\",\"variant_value\":{\"x\":[1,2.5e3,-4,true,false,null,\"s\"]},"
+                + "\"experiment_id\":\"e\"}},\"pending_first_time_events\":[]}";
+        assertTrue(JsonUtils.isWithinNestingLimit(json, 64));
+    }
+
+    @Test
+    public void testIsWithinNestingLimitIgnoresBracketsInsideStrings() {
+        String json = "{\"text\":\"" + repeat("[", 500) + "\\\" " + repeat("{", 500) + "\"}";
+        assertTrue(JsonUtils.isWithinNestingLimit(json, 64));
+    }
+
+    @Test
+    public void testIsWithinNestingLimitRejectsLenientSyntaxThatCouldHideBrackets() {
+        String deep = repeat("[", 200) + repeat("]", 200);
+        // org.json treats a single-quoted string as a string, so a double quote inside it must not
+        // let the scan think a string has started.
+        assertFalse(JsonUtils.isWithinNestingLimit("['\"'," + deep + ",'\"']", 64));
+        assertFalse(JsonUtils.isWithinNestingLimit("[1,# \"\n" + deep + "]", 64));
+        assertFalse(JsonUtils.isWithinNestingLimit("[1,/* \" */" + deep + "]", 64));
+        assertFalse(JsonUtils.isWithinNestingLimit("{\"a\"=1}", 64));
+    }
+
+    @Test
+    public void testIsWithinNestingLimitStillCountsDepthInMalformedJson() {
+        // Bare words and empty elements are left for org.json to reject, but they cannot hide
+        // brackets: org.json ends an unquoted word at any bracket, quote or comma.
+        String deep = repeat("[", 200) + repeat("]", 200);
+        assertFalse(JsonUtils.isWithinNestingLimit("{\"flags\":bare" + deep + "}", 64));
+        assertFalse(JsonUtils.isWithinNestingLimit("[1,," + deep + "]", 64));
+    }
+
+    @Test
+    public void testIsWithinNestingLimitAllowsLeadingByteOrderMarkOnly() {
+        assertTrue(JsonUtils.isWithinNestingLimit("\uFEFF{\"a\":[1]}", 64));
+        assertFalse(JsonUtils.isWithinNestingLimit("{\"a\":\uFEFF1}", 64));
+        assertFalse(JsonUtils.isWithinNestingLimit("\u00A0{\"a\":1}", 64));
+    }
 }

@@ -9,7 +9,11 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Set;
 
 import io.github.jamsesso.jsonlogic.JsonLogic;
 
@@ -19,6 +23,73 @@ import io.github.jamsesso.jsonlogic.JsonLogic;
  */
 class FirstTimeEventChecker {
     private static final String LOGTAG = "MixpanelAPI.FirstTimeEventChecker";
+
+    /**
+     * Operators a server-supplied property filter may use: comparison, boolean logic, membership,
+     * list quantifiers ({@code some}, {@code all}), data access, and the semver and datetime
+     * comparisons registered in {@link CustomOperators}. Transforming operators (map, reduce,
+     * filter, merge) and string-building and arithmetic operators are not accepted.
+     */
+    static final Set<String> ALLOWED_OPERATORS =
+        Collections.unmodifiableSet(
+            new HashSet<>(
+                Arrays.asList(
+                    "==", "!=", "===", "!==", ">", ">=", "<", "<=", "and", "or", "!", "!!", "in",
+                    "some", "all", "var", "semver_compare", "datetime_compare")));
+
+    /** Deepest nesting of objects and arrays accepted in a property filter. */
+    static final int MAX_FILTER_DEPTH = 16;
+
+    /** Largest number of JSON values (objects, arrays and scalars) accepted in a property filter. */
+    static final int MAX_FILTER_NODES = 10_000;
+
+    /**
+     * Checks that a server-supplied property filter only uses {@link #ALLOWED_OPERATORS}, stays
+     * within {@link #MAX_FILTER_DEPTH} and {@link #MAX_FILTER_NODES}, and does not nest a list
+     * quantifier ({@code some}, {@code all}) inside another, since each nested level multiplies the
+     * evaluation work.
+     *
+     * @param filters JsonLogic filter rules (can be null)
+     * @return true if the filter is null, empty, or acceptable for evaluation, false otherwise
+     */
+    static boolean isFilterAcceptable(@Nullable JSONObject filters) {
+        if (filters == null || filters.length() == 0) {
+            return true;
+        }
+        int[] nodesRemaining = {MAX_FILTER_NODES};
+        return isNodeAcceptable(filters, 1, nodesRemaining, false);
+    }
+
+    private static boolean isNodeAcceptable(
+        Object node, int depth, int[] nodesRemaining, boolean insideQuantifier) {
+        nodesRemaining[0]--;
+        if (depth > MAX_FILTER_DEPTH || nodesRemaining[0] < 0) {
+            return false;
+        }
+        if (node instanceof JSONObject) {
+            JSONObject object = (JSONObject) node;
+            if (object.length() != 1) {
+                return false;
+            }
+            String operator = object.keys().next();
+            boolean isQuantifier = operator.equals("some") || operator.equals("all");
+            if (isQuantifier && insideQuantifier) {
+                return false;
+            }
+            return ALLOWED_OPERATORS.contains(operator)
+                && isNodeAcceptable(
+                    object.opt(operator), depth + 1, nodesRemaining, insideQuantifier || isQuantifier);
+        }
+        if (node instanceof JSONArray) {
+            JSONArray array = (JSONArray) node;
+            for (int i = 0; i < array.length(); i++) {
+                if (!isNodeAcceptable(array.opt(i), depth + 1, nodesRemaining, insideQuantifier)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
 
     /**
      * Evaluates whether event properties match the given JsonLogic property filters.
@@ -32,6 +103,10 @@ class FirstTimeEventChecker {
         // Null or empty filters means no property filtering - always match
         if (filters == null || filters.length() == 0) {
             return true;
+        }
+        if (!isFilterAcceptable(filters)) {
+            MPLog.w(LOGTAG, "Property filter uses an unsupported operator or exceeds size limits; treating as non-match");
+            return false;
         }
 
         try {
@@ -52,7 +127,7 @@ class FirstTimeEventChecker {
 
             // Convert result to boolean
             return Boolean.TRUE.equals(result);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             // JsonLogic evaluation failed - treat as non-match (fail safe)
             MPLog.e(LOGTAG, "Property filter evaluation failed: " + e.getMessage(), e);
             return false;
