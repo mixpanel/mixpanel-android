@@ -522,7 +522,7 @@ public class HttpService implements RemoteService {
 
                 if (responseCode >= 200 && responseCode < 300) { // Success
                     in = connection.getInputStream();
-                    response = slurp(in);
+                    response = slurp(in, maxResponseBytes(method), RESPONSE_READ_DEADLINE_MILLIS);
                 } else if (responseCode >= MIN_UNAVAILABLE_HTTP_RESPONSE_CODE
                         && responseCode <= MAX_UNAVAILABLE_HTTP_RESPONSE_CODE) { // Server Error 5xx
                     MPLog.w(
@@ -550,7 +550,8 @@ public class HttpService implements RemoteService {
                     try {
                         in = connection.getErrorStream();
                         if (in != null) {
-                            byte[] errorBytes = slurp(in);
+                            byte[] errorBytes =
+                                    slurp(in, MAX_ACKNOWLEDGEMENT_RESPONSE_BYTES, RESPONSE_READ_DEADLINE_MILLIS);
                             errorBody = new String(errorBytes, StandardCharsets.UTF_8);
                             MPLog.w(LOGTAG, "Error Body: " + errorBody);
                         }
@@ -685,22 +686,53 @@ public class HttpService implements RemoteService {
         return !endpointUrl.toLowerCase().contains(MIXPANEL_API.toLowerCase());
     }
 
-    private static byte[] slurp(final InputStream inputStream) throws IOException {
+    // GET is used only for the flags fetch, whose body carries every flag definition. POST
+    // responses are acknowledgements ("1", "0", or a small verbose=1 JSON).
+    private static long maxResponseBytes(HttpMethod method) {
+        return method == HttpMethod.GET ? MAX_FLAGS_RESPONSE_BYTES : MAX_ACKNOWLEDGEMENT_RESPONSE_BYTES;
+    }
+
+    /**
+     * Reads the stream to its end, but stops early once more than maxBytes of decoded data would
+     * arrive or the read has run longer than deadlineMillis. A body cut off this way is discarded
+     * and an empty body is returned, so callers never parse a partial response. Returning instead
+     * of throwing keeps performRequest from retrying, and so re-sending, the request. The deadline
+     * is checked between reads, so a single blocked read can overrun it by up to the connection
+     * read timeout.
+     */
+    @VisibleForTesting
+    static byte[] slurp(final InputStream inputStream, final long maxBytes, final long deadlineMillis)
+            throws IOException {
+        final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(deadlineMillis);
         final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 
         int nRead;
         byte[] data = new byte[8192];
 
         while ((nRead = inputStream.read(data, 0, data.length)) != -1) {
+            if (buffer.size() + (long) nRead > maxBytes) {
+                MPLog.w(LOGTAG, "Response body exceeded " + maxBytes + " bytes, discarding it");
+                return new byte[0];
+            }
+            if (System.nanoTime() - deadlineNanos > 0) {
+                MPLog.w(LOGTAG, "Response body was not fully received within " + deadlineMillis + " ms, discarding it");
+                return new byte[0];
+            }
             buffer.write(data, 0, nRead);
         }
 
-        buffer.flush();
         return buffer.toByteArray();
     }
 
     private static final String LOGTAG = "MixpanelAPI.Message";
     private static final int HTTP_OUTPUT_STREAM_BUFFER_SIZE = 8192;
+    // The flags response lists every flag with its rollouts, variants and runtime rules. Real
+    // responses are tens to hundreds of KiB; 8 MiB leaves two orders of magnitude of headroom
+    // while still bounding the heap the response can consume once parsed.
+    @VisibleForTesting static final long MAX_FLAGS_RESPONSE_BYTES = 8L * 1024 * 1024;
+    // Responses to /track, /engage, /groups and error bodies are a status code or a small JSON.
+    @VisibleForTesting static final long MAX_ACKNOWLEDGEMENT_RESPONSE_BYTES = 64L * 1024;
+    @VisibleForTesting static final long RESPONSE_READ_DEADLINE_MILLIS = 30_000L;
     private static final String CONTENT_ENCODING_HEADER = "Content-Encoding";
     private static final String GZIP_CONTENT_TYPE_HEADER = "gzip";
 
