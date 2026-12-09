@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -42,6 +43,13 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
   // getVariantSync. When present, the resulting $experiment_started exposure is tagged with
   // "$openfeature_provider": true. The same string is also the exposure property name.
   static final String OPENFEATURE_PROVIDER_MARKER = "$openfeature_provider";
+
+  // Most pending first-time-event definitions kept from a single /flags/ response; the rest are
+  // ignored.
+  static final int MAX_PENDING_FIRST_TIME_EVENTS = 256;
+
+  // Longest a synchronous lookup waits for the worker thread before returning the fallback.
+  static final long SYNC_CALL_TIMEOUT_MS = 2000;
 
   private final WeakReference<FeatureFlagDelegate> mDelegate;
   private final FlagsConfig mFlagsConfig;
@@ -134,6 +142,11 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
   // Message codes for Handler
   private static final int MSG_FETCH_FLAGS_IF_NEEDED = 0;
   private static final int MSG_COMPLETE_FETCH = 1;
+
+  // States of a task posted by FlagsHandler.runAndWait
+  private static final int TASK_PENDING = 0;
+  private static final int TASK_RUNNING = 1;
+  private static final int TASK_ABANDONED = 2;
 
   public FeatureFlagManager(
       @NonNull FeatureFlagDelegate delegate,
@@ -369,7 +382,7 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
     final SyncResultContainer resultContainer = new SyncResultContainer();
 
     // 2. Execute the core logic synchronously on the handler thread
-    mHandler.runAndWait(
+    final boolean completed = mHandler.runAndWait(
         () -> {
           // We are now on the mHandler thread. areFlagsReady() was true, but check mFlags again for
           // safety.
@@ -397,6 +410,11 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
         });
 
     // 3. Process results after handler block completes
+    if (!completed) {
+      MPLog.w(LOGTAG, "Flags worker did not respond for '" + flagName + "'. Returning fallback.");
+      return fallback.withSource(
+          MixpanelFlagVariant.Source.fallback(MixpanelFlagVariant.Source.Fallback.Reason.NOT_READY));
+    }
 
     if (resultContainer.flagVariant != null) {
       if (resultContainer.tracked) {
@@ -711,8 +729,11 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
           JSONObject responseJson = null;
           if (success && responseJsonString != null) {
             try {
+              if (!JsonUtils.isWithinNestingLimit(responseJsonString, JsonUtils.MAX_NESTING_DEPTH)) {
+                throw new JSONException("Flags response is too deeply nested or is not strict JSON");
+              }
               responseJson = new JSONObject(responseJsonString);
-            } catch (JSONException e) {
+            } catch (Throwable e) {
               MPLog.e(LOGTAG, "Could not parse response JSON string in completeFetch", e);
               success = false; // Treat parse failure as overall failure
               errorMessage = "Failed to parse flags response JSON.";
@@ -735,18 +756,29 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
      * the Runnable completes. Handles being called from the handler's own thread to prevent
      * deadlock.
      *
+     * <p>If the wait times out or is interrupted before the Runnable has started, the Runnable is
+     * abandoned: it will not run later, so it cannot have side effects the caller never sees. If it
+     * has already started, this waits for it to finish.
+     *
      * @param r The Runnable to execute.
+     * @return true if the Runnable ran to completion, false if it was abandoned after {@link
+     *     #SYNC_CALL_TIMEOUT_MS} or an interrupt.
      */
-    public void runAndWait(Runnable r) {
+    public boolean runAndWait(Runnable r) {
       if (Thread.currentThread() == getLooper().getThread()) {
         // Already on the handler thread, run directly
         r.run();
+        return true;
       } else {
         // Use CountDownLatch to wait for completion
         final java.util.concurrent.CountDownLatch latch =
             new java.util.concurrent.CountDownLatch(1);
+        final AtomicInteger taskState = new AtomicInteger(TASK_PENDING);
         post(
             () -> { // Post the task to the handler thread
+              if (!taskState.compareAndSet(TASK_PENDING, TASK_RUNNING)) {
+                return; // The caller gave up on this task
+              }
               try {
                 r.run();
               } finally {
@@ -755,12 +787,37 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
             });
 
         // Wait for the latch
+        boolean interrupted = false;
         try {
-          latch.await();
+          if (latch.await(SYNC_CALL_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            return true;
+          }
+          MPLog.w(LOGTAG, "Timed out waiting for handler task");
         } catch (InterruptedException e) {
           MPLog.e(LOGTAG, "Interrupted waiting for handler task", e);
+          interrupted = true;
+        }
+
+        if (taskState.compareAndSet(TASK_PENDING, TASK_ABANDONED)) {
+          if (interrupted) {
+            Thread.currentThread().interrupt(); // Preserve interrupt status
+          }
+          return false;
+        }
+
+        // The task is already running and will finish promptly; use its result.
+        while (true) {
+          try {
+            latch.await();
+            break;
+          } catch (InterruptedException e) {
+            interrupted = true;
+          }
+        }
+        if (interrupted) {
           Thread.currentThread().interrupt(); // Preserve interrupt status
         }
+        return true;
       }
     }
   }
@@ -882,6 +939,9 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
         try {
           String responseString = new String(responseBytes, "UTF-8");
           MPLog.v(LOGTAG, "Flags response: " + responseString);
+          if (!JsonUtils.isWithinNestingLimit(responseString, JsonUtils.MAX_NESTING_DEPTH)) {
+            throw new JSONException("Flags response is too deeply nested or is not strict JSON");
+          }
           responseJson = new JSONObject(responseString);
           if (responseJson.has("error")) {
             errorMessage = "Mixpanel API returned error: " + responseJson.getString("error");
@@ -913,9 +973,9 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
     } catch (JSONException e) {
       errorMessage = "Failed to construct request JSON";
       MPLog.e(LOGTAG, errorMessage, e);
-    } catch (Exception e) { // Catch unexpected errors
+    } catch (Throwable t) { // Catch unexpected errors, including StackOverflowError and OutOfMemoryError
       errorMessage = "Unexpected error during flag fetch";
-      MPLog.e(LOGTAG, errorMessage, e);
+      MPLog.e(LOGTAG, errorMessage, t);
     }
 
     long fetchEndNanos = System.nanoTime();
@@ -1011,7 +1071,7 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
 
         MPLog.v(LOGTAG, "Flags updated: " + mFlags.size() + " flags loaded, " +
                 newPendingEvents.size() + " pending first-time events.");
-      } catch (Exception e) {
+      } catch (Throwable e) {
         MPLog.e(LOGTAG, "Unexpected error parsing flags response", e);
         success = false;  // Mark as failure so callbacks receive correct status
       }
@@ -1346,11 +1406,11 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
     Map<String, FirstTimeEventDefinition> result = new HashMap<>();
 
     try {
-      if (!response.has(MPConstants.Flags.PENDING_FIRST_TIME_EVENTS)) {
+      JSONArray pendingArray = acceptedPendingFirstTimeEvents(response);
+      if (pendingArray == null) {
         return result; // No pending events in response
       }
 
-      JSONArray pendingArray = response.getJSONArray(MPConstants.Flags.PENDING_FIRST_TIME_EVENTS);
       for (int i = 0; i < pendingArray.length(); i++) {
         try {
           JSONObject eventObj = pendingArray.getJSONObject(i);
@@ -1388,11 +1448,67 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
       }
 
       MPLog.d(LOGTAG, "Parsed " + result.size() + " pending first-time events");
-    } catch (JSONException e) {
+    } catch (RuntimeException e) {
       MPLog.e(LOGTAG, "Failed to parse pending_first_time_events array: " + e.getMessage());
     }
 
     return result;
+  }
+
+  /**
+   * Returns the entries of the response's pending_first_time_events array that may be kept: at
+   * most {@link #MAX_PENDING_FIRST_TIME_EVENTS}, each with a property filter that passes {@link
+   * FirstTimeEventChecker#isFilterAcceptable}. Returns null when the response has no such array.
+   */
+  @Nullable
+  private static JSONArray acceptedPendingFirstTimeEvents(@NonNull JSONObject response) {
+    JSONArray pendingArray = response.optJSONArray(MPConstants.Flags.PENDING_FIRST_TIME_EVENTS);
+    if (pendingArray == null) {
+      return null;
+    }
+    JSONArray accepted = new JSONArray();
+    for (int i = 0; i < pendingArray.length(); i++) {
+      if (accepted.length() >= MAX_PENDING_FIRST_TIME_EVENTS) {
+        MPLog.w(
+            LOGTAG,
+            "Ignoring pending first-time events beyond the limit of "
+                + MAX_PENDING_FIRST_TIME_EVENTS);
+        break;
+      }
+      JSONObject eventObj = pendingArray.optJSONObject(i);
+      if (eventObj == null) {
+        continue;
+      }
+      if (!FirstTimeEventChecker.isFilterAcceptable(
+          eventObj.optJSONObject(MPConstants.Flags.PROPERTY_FILTERS))) {
+        MPLog.w(
+            LOGTAG,
+            "Rejecting pending first-time event at index "
+                + i
+                + ": property filter uses an unsupported operator or exceeds size limits");
+        continue;
+      }
+      accepted.put(eventObj);
+    }
+    return accepted;
+  }
+
+  /**
+   * Returns the response with rejected pending first-time events removed, so that only rules the
+   * SDK is willing to evaluate are persisted. Returns the same instance when nothing was rejected.
+   */
+  @NonNull
+  private static JSONObject withAcceptedPendingFirstTimeEvents(@NonNull JSONObject response)
+      throws JSONException {
+    JSONArray accepted = acceptedPendingFirstTimeEvents(response);
+    if (accepted == null
+        || accepted.length()
+            == response.getJSONArray(MPConstants.Flags.PENDING_FIRST_TIME_EVENTS).length()) {
+      return response;
+    }
+    JSONObject sanitized = new JSONObject(response.toString());
+    sanitized.put(MPConstants.Flags.PENDING_FIRST_TIME_EVENTS, accepted);
+    return sanitized;
   }
 
   /**
@@ -1489,6 +1605,10 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
       return null;
     }
     try {
+      // The blob wraps the response in one extra object.
+      if (!JsonUtils.isWithinNestingLimit(raw, JsonUtils.MAX_NESTING_DEPTH + 1)) {
+        throw new JSONException("Persisted flags blob is too deeply nested or is not strict JSON");
+      }
       JSONObject blob = new JSONObject(raw);
       String storedDistinctId = blob.optString(PERSISTENCE_FIELD_DISTINCT_ID, null);
       if (!currentDistinctId.equals(storedDistinctId)) {
@@ -1510,7 +1630,7 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
       MPLog.w(LOGTAG, "Failed to parse persisted flags blob; clearing.", e);
       prefs.edit().remove(PERSISTENCE_BLOB_KEY).apply();
       return null;
-    } catch (Exception e) {
+    } catch (Throwable e) {
       MPLog.e(LOGTAG, "Unexpected error loading persisted flags", e);
       return null;
     }
@@ -1535,7 +1655,7 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
       JSONObject blob = new JSONObject();
       blob.put(PERSISTENCE_FIELD_PERSISTED_AT, System.currentTimeMillis());
       blob.put(PERSISTENCE_FIELD_DISTINCT_ID, distinctId);
-      blob.put(PERSISTENCE_FIELD_RESPONSE, response);
+      blob.put(PERSISTENCE_FIELD_RESPONSE, withAcceptedPendingFirstTimeEvents(response));
       prefs.edit().putString(PERSISTENCE_BLOB_KEY, blob.toString()).apply();
     } catch (Exception e) {
       MPLog.e(LOGTAG, "Failed to persist flags response", e);
