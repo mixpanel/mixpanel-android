@@ -35,14 +35,16 @@ public class JsonUtils {
      * objects and arrays (the root counts as 1). Run this before handing untrusted text to
      * org.json, whose parser recurses once per level.
      *
-     * <p>Only strict JSON is accepted. Outside of double-quoted strings, characters org.json
-     * tolerates but JSON does not (single quotes, {@code #} and {@code /} comments, {@code ;},
-     * {@code =}) make this return false, because they would let a document hide brackets from
-     * this scan.
+     * <p>This is not a JSON validator: malformed input such as a bare word or an empty array
+     * element is left for org.json to reject, since it cannot hide a bracket from this scan.
+     * Outside of double-quoted strings, the lenient syntax org.json accepts that could hide
+     * brackets (single quotes, {@code #} and {@code /} comments, {@code ;}, {@code =}) makes this
+     * return false.
      *
      * @param json The raw JSON text.
      * @param maxDepth The deepest nesting to accept.
-     * @return true if the text is strict JSON within the depth limit, false otherwise.
+     * @return true if the text nests within the depth limit and uses no lenient syntax that could
+     *     hide brackets, false otherwise.
      */
     public static boolean isWithinNestingLimit(@NonNull String json, int maxDepth) {
         int depth = 0;

@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -730,7 +731,7 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
           if (success && responseJsonString != null) {
             try {
               if (!JsonUtils.isWithinNestingLimit(responseJsonString, JsonUtils.MAX_NESTING_DEPTH)) {
-                throw new JSONException("Flags response is too deeply nested or is not strict JSON");
+                throw new JSONException("Flags response is too deeply nested or uses unsupported JSON syntax");
               }
               responseJson = new JSONObject(responseJsonString);
             } catch (Throwable e) {
@@ -940,7 +941,7 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
           String responseString = new String(responseBytes, "UTF-8");
           MPLog.v(LOGTAG, "Flags response: " + responseString);
           if (!JsonUtils.isWithinNestingLimit(responseString, JsonUtils.MAX_NESTING_DEPTH)) {
-            throw new JSONException("Flags response is too deeply nested or is not strict JSON");
+            throw new JSONException("Flags response is too deeply nested or uses unsupported JSON syntax");
           }
           responseJson = new JSONObject(responseString);
           if (responseJson.has("error")) {
@@ -1413,33 +1414,8 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
 
       for (int i = 0; i < pendingArray.length(); i++) {
         try {
-          JSONObject eventObj = pendingArray.getJSONObject(i);
-
-          // Extract required fields
-          String flagKey = eventObj.getString(MPConstants.Flags.FLAG_KEY);
-          String flagId = eventObj.getString(MPConstants.Flags.FLAG_ID);
-          Long projectId = eventObj.getLong(MPConstants.Flags.PROJECT_ID);
-          String firstTimeEventHash = eventObj.getString(MPConstants.Flags.FIRST_TIME_EVENT_HASH);
-          String eventName = eventObj.getString(MPConstants.Flags.EVENT_NAME);
-
-          // Extract optional property filters
-          JSONObject propertyFilters = eventObj.optJSONObject(MPConstants.Flags.PROPERTY_FILTERS);
-
-          // Parse pending variant
-          JSONObject pendingVariantObj = eventObj.getJSONObject(MPConstants.Flags.PENDING_VARIANT);
-          MixpanelFlagVariant pendingVariant = JsonUtils.parseFlagVariant(pendingVariantObj);
-
-          // Create definition
-          FirstTimeEventDefinition def = new FirstTimeEventDefinition(
-                  flagKey,
-                  flagId,
-                  projectId,
-                  firstTimeEventHash,
-                  eventName,
-                  propertyFilters,
-                  pendingVariant
-          );
-
+          FirstTimeEventDefinition def =
+              parseFirstTimeEventDefinition(pendingArray.getJSONObject(i));
           result.put(def.getCompositeKey(), def);
         } catch (Exception e) {
           MPLog.e(LOGTAG, "Failed to parse pending first-time event at index " + i + ": " + e.getMessage());
@@ -1455,10 +1431,26 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
     return result;
   }
 
+  /** Builds a definition from one pending_first_time_events entry, requiring every field. */
+  @NonNull
+  private static FirstTimeEventDefinition parseFirstTimeEventDefinition(@NonNull JSONObject eventObj)
+      throws JSONException {
+    return new FirstTimeEventDefinition(
+        eventObj.getString(MPConstants.Flags.FLAG_KEY),
+        eventObj.getString(MPConstants.Flags.FLAG_ID),
+        eventObj.getLong(MPConstants.Flags.PROJECT_ID),
+        eventObj.getString(MPConstants.Flags.FIRST_TIME_EVENT_HASH),
+        eventObj.getString(MPConstants.Flags.EVENT_NAME),
+        eventObj.optJSONObject(MPConstants.Flags.PROPERTY_FILTERS),
+        JsonUtils.parseFlagVariant(eventObj.getJSONObject(MPConstants.Flags.PENDING_VARIANT)));
+  }
+
   /**
    * Returns the entries of the response's pending_first_time_events array that may be kept: at
-   * most {@link #MAX_PENDING_FIRST_TIME_EVENTS}, each with a property filter that passes {@link
-   * FirstTimeEventChecker#isFilterAcceptable}. Returns null when the response has no such array.
+   * most {@link #MAX_PENDING_FIRST_TIME_EVENTS} valid, distinct definitions, each with a property
+   * filter that passes {@link FirstTimeEventChecker#isFilterAcceptable}. Invalid entries are
+   * skipped, and a later entry with the same flag and event hash replaces the earlier one. Returns
+   * null when the response has no such array.
    */
   @Nullable
   private static JSONArray acceptedPendingFirstTimeEvents(@NonNull JSONObject response) {
@@ -1466,18 +1458,25 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
     if (pendingArray == null) {
       return null;
     }
-    JSONArray accepted = new JSONArray();
+    Map<String, JSONObject> accepted = new LinkedHashMap<>();
     for (int i = 0; i < pendingArray.length(); i++) {
-      if (accepted.length() >= MAX_PENDING_FIRST_TIME_EVENTS) {
+      JSONObject eventObj = pendingArray.optJSONObject(i);
+      if (eventObj == null) {
+        continue;
+      }
+      String key;
+      try {
+        key = parseFirstTimeEventDefinition(eventObj).getCompositeKey();
+      } catch (JSONException e) {
+        MPLog.e(LOGTAG, "Failed to parse pending first-time event at index " + i + ": " + e.getMessage());
+        continue;
+      }
+      if (!accepted.containsKey(key) && accepted.size() >= MAX_PENDING_FIRST_TIME_EVENTS) {
         MPLog.w(
             LOGTAG,
             "Ignoring pending first-time events beyond the limit of "
                 + MAX_PENDING_FIRST_TIME_EVENTS);
         break;
-      }
-      JSONObject eventObj = pendingArray.optJSONObject(i);
-      if (eventObj == null) {
-        continue;
       }
       if (!FirstTimeEventChecker.isFilterAcceptable(
           eventObj.optJSONObject(MPConstants.Flags.PROPERTY_FILTERS))) {
@@ -1488,9 +1487,9 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
                 + ": property filter uses an unsupported operator or exceeds size limits");
         continue;
       }
-      accepted.put(eventObj);
+      accepted.put(key, eventObj);
     }
-    return accepted;
+    return new JSONArray(accepted.values());
   }
 
   /**
@@ -1607,7 +1606,7 @@ class FeatureFlagManager implements MixpanelAPI.Flags {
     try {
       // The blob wraps the response in one extra object.
       if (!JsonUtils.isWithinNestingLimit(raw, JsonUtils.MAX_NESTING_DEPTH + 1)) {
-        throw new JSONException("Persisted flags blob is too deeply nested or is not strict JSON");
+        throw new JSONException("Persisted flags blob is too deeply nested or uses unsupported JSON syntax");
       }
       JSONObject blob = new JSONObject(raw);
       String storedDistinctId = blob.optString(PERSISTENCE_FIELD_DISTINCT_ID, null);

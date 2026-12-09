@@ -457,6 +457,15 @@ public class JsonUtilsTest {
     }
 
     @Test
+    public void testIsWithinNestingLimitStillCountsDepthInMalformedJson() {
+        // Bare words and empty elements are left for org.json to reject, but they cannot hide
+        // brackets: org.json ends an unquoted word at any bracket, quote or comma.
+        String deep = repeat("[", 200) + repeat("]", 200);
+        assertFalse(JsonUtils.isWithinNestingLimit("{\"flags\":bare" + deep + "}", 64));
+        assertFalse(JsonUtils.isWithinNestingLimit("[1,," + deep + "]", 64));
+    }
+
+    @Test
     public void testIsWithinNestingLimitAllowsLeadingByteOrderMarkOnly() {
         assertTrue(JsonUtils.isWithinNestingLimit("\uFEFF{\"a\":[1]}", 64));
         assertFalse(JsonUtils.isWithinNestingLimit("{\"a\":\uFEFF1}", 64));

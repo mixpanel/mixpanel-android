@@ -2525,6 +2525,36 @@ public class FeatureFlagManagerTest {
   }
 
   @Test
+  public void testPendingFirstTimeEvents_invalidAndDuplicateEntriesDoNotUseUpTheCap() throws Exception {
+    final SharedPreferences prefs =
+        mContext.getSharedPreferences("sdk_h4_event_cap_junk", Context.MODE_PRIVATE);
+    prefs.edit().clear().commit();
+    mFeatureFlagManager.shutdown();
+    mFeatureFlagManager = newPersistingManager(prefs);
+
+    JSONArray pending = new JSONArray();
+    for (int i = 0; i < FeatureFlagManager.MAX_PENDING_FIRST_TIME_EVENTS; i++) {
+      pending.put(new JSONObject());
+      pending.put(pendingEvent("flag_dup", "EvtDup", null));
+    }
+    pending.put(pendingEvent("flag_last", "EvtLast", null));
+    mMockRemoteService.addResponse(
+        new JSONObject().put("flags", new JSONObject()).put("pending_first_time_events", pending));
+
+    boolean[] outcome = {false};
+    loadFlagsAndWaitForCompletion(outcome);
+    assertTrue(outcome[0]);
+
+    assertEquals(2, persistedPendingEvents(prefs).length());
+    mFeatureFlagManager.checkFirstTimeEvent("EvtDup", new JSONObject());
+    mFeatureFlagManager.checkFirstTimeEvent("EvtLast", new JSONObject());
+    flushAllLoopers();
+    MixpanelFlagVariant fallback = new MixpanelFlagVariant("fb", "fb");
+    assertEquals("activated", mFeatureFlagManager.getVariantSync("flag_dup", fallback).key);
+    assertEquals("activated", mFeatureFlagManager.getVariantSync("flag_last", fallback).key);
+  }
+
+  @Test
   public void testPersistedBlobThatIsTooDeeplyNested_isClearedAndNotLoaded() throws Exception {
     final SharedPreferences prefs =
         mContext.getSharedPreferences("sdk_h4_deep_blob", Context.MODE_PRIVATE);
