@@ -464,6 +464,12 @@ internal class ScreenRecorder {
             return null
         }
 
+        // Drawing a window that is not visible skips masking, so refuse to render it.
+        if (!CaptureRootSelector.isCapturable(rootView)) {
+            Logger.warn("Root view is not visible, skipping screenshot capture")
+            return null
+        }
+
         // Initialize bitmap pool if not already done
         val pool = acquireBitmapPool(rootView.context)
 

@@ -890,8 +890,16 @@ object SensitiveViewManager {
         while (viewsToProcess.isNotEmpty()) {
             val (currentView, isInsideSafeContainer, maskedAncestor) = viewsToProcess.removeAt(0)
 
-            // Skip views that aren't visible (including children of GONE/INVISIBLE parents)
-            if (!currentView.isShown) continue
+            // Skip views that aren't drawn. The root must be shown. Below it, mirror
+            // ViewGroup.dispatchDraw, which also draws a non-VISIBLE child while it still has an
+            // Animation (e.g. fading out after being set INVISIBLE). Ancestors already passed
+            // this check, because children are only enqueued at the bottom of this loop.
+            val isDrawn = if (currentView === view) {
+                currentView.isShown
+            } else {
+                currentView.visibility == View.VISIBLE || currentView.animation != null
+            }
+            if (!isDrawn) continue
 
             // A fully transparent view paints nothing, so neither its pixels nor its text may
             // reach the replay — `isShown` only covers GONE/INVISIBLE. Alpha is multiplicative
@@ -919,7 +927,12 @@ object SensitiveViewManager {
                 false
             }
 
-            if (hasTransitionAlpha || hasFragmentAnimation) {
+            // A child removed during a LayoutTransition keeps being drawn until its disappearing
+            // animation ends, but it is no longer reachable through getChildAt, so it can't be
+            // masked. Treat it like any other transition and skip the frame.
+            val hasLayoutTransition = (currentView as? ViewGroup)?.layoutTransition?.isRunning == true
+
+            if (hasTransitionAlpha || hasFragmentAnimation || hasLayoutTransition) {
                 // Early exit - no point processing rest of hierarchy if we'll skip capture
                 return SubviewSummary(hasActiveTransition = true)
             }

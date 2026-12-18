@@ -1,8 +1,10 @@
 package com.mixpanel.android.sessionreplay.sensitive_views
 
+import android.animation.LayoutTransition
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.View
+import android.view.animation.AlphaAnimation
 import android.webkit.WebView
 import android.widget.EditText
 import android.widget.ImageView
@@ -446,6 +448,67 @@ class SensitiveViewManagerTest {
 
         assertTrue(resultVisible.needsMasking)
         assertFalse(resultInvisible.needsMasking)
+    }
+
+    /** Real parent and child, spied after linking (spying first recurses in mockk). */
+    private fun parentWithChild(child: View, configure: View.() -> Unit = {}): android.widget.LinearLayout {
+        val parent = android.widget.LinearLayout(context)
+        parent.addView(child)
+        child.configure()
+        val spiedChild = spyk(child)
+        every { spiedChild.getGlobalVisibleRect(any()) } returns true
+        val spiedParent = spyk(parent)
+        every { spiedParent.isShown } returns true
+        every { spiedParent.getChildAt(0) } returns spiedChild
+        return spiedParent
+    }
+
+    @Test
+    fun `test invisible child that is still animating out is masked`() {
+        SensitiveViewManager.autoMaskedViews = setOf(AutoMaskedView.Text)
+        val parent = parentWithChild(TextView(context)) {
+            startAnimation(AlphaAnimation(1f, 0f))
+            visibility = View.INVISIBLE
+        }
+
+        val result = SensitiveViewManager.processSubviews(parent)
+
+        assertTrue(result.needsMasking)
+    }
+
+    @Test
+    fun `test invisible child without an animation is not masked`() {
+        SensitiveViewManager.autoMaskedViews = setOf(AutoMaskedView.Text)
+        val parent = parentWithChild(TextView(context)) { visibility = View.INVISIBLE }
+
+        val result = SensitiveViewManager.processSubviews(parent)
+
+        assertFalse(result.needsMasking)
+    }
+
+    @Test
+    fun `test running layout transition skips the frame`() {
+        SensitiveViewManager.autoMaskedViews = setOf(AutoMaskedView.Text)
+        val parent = parentWithChild(TextView(context))
+        val transition = mockk<LayoutTransition> { every { isRunning } returns true }
+        every { parent.layoutTransition } returns transition
+
+        val result = SensitiveViewManager.processSubviews(parent)
+
+        assertTrue(result.hasActiveTransition)
+        assertFalse(result.needsMasking)
+    }
+
+    @Test
+    fun `test idle layout transition does not skip the frame`() {
+        SensitiveViewManager.autoMaskedViews = setOf(AutoMaskedView.Text)
+        val parent = parentWithChild(TextView(context))
+        every { parent.layoutTransition } returns LayoutTransition()
+
+        val result = SensitiveViewManager.processSubviews(parent)
+
+        assertFalse(result.hasActiveTransition)
+        assertTrue(result.needsMasking)
     }
 
     // ===== MaskRegionsListener Tests =====
