@@ -3,6 +3,7 @@ package com.mixpanel.android.mpmetrics;
 import static org.junit.Assert.*;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Looper;
 import androidx.annotation.NonNull;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,6 +41,7 @@ import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.Mockito;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.shadows.ShadowLooper;
 
@@ -282,6 +285,9 @@ public class FeatureFlagManagerTest {
         if (result instanceof RuntimeException) { // For other test exceptions
           throw (RuntimeException) result;
         }
+        if (result instanceof Error) {
+          throw (Error) result;
+        }
         return RemoteService.RequestResult.success((byte[]) result, endpointUrl);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
@@ -299,6 +305,10 @@ public class FeatureFlagManagerTest {
 
     public void addError(Exception e) {
       mResults.offer(e);
+    }
+
+    public void addThrowable(Error error) {
+      mResults.offer(error);
     }
 
     public CapturedRequest takeRequest(long timeout, TimeUnit unit) throws InterruptedException {
@@ -2298,5 +2308,322 @@ public class FeatureFlagManagerTest {
     MixpanelFlagVariant result = mFeatureFlagManager.getVariantSync("retry_flag", fallback);
     assertEquals("rv", result.key);
     assertEquals("retry_value", result.value);
+  }
+
+  // ---- Hardening against hostile /flags/ responses ----
+
+  private static String deeplyNestedFlagsResponse(int depth) {
+    StringBuilder builder = new StringBuilder("{\"flags\":{\"deep_flag\":{\"variant_key\":\"k\",\"variant_value\":");
+    for (int i = 0; i < depth; i++) {
+      builder.append('[');
+    }
+    for (int i = 0; i < depth; i++) {
+      builder.append(']');
+    }
+    return builder.append("}}}").toString();
+  }
+
+  private static JSONObject pendingEvent(String flagKey, String eventName, @Nullable JSONObject filters)
+      throws JSONException {
+    JSONObject event = new JSONObject();
+    event.put("flag_key", flagKey);
+    event.put("flag_id", "id_" + flagKey);
+    event.put("project_id", 1L);
+    event.put("first_time_event_hash", "hash_" + flagKey);
+    event.put("event_name", eventName);
+    if (filters != null) {
+      event.put("property_filters", filters);
+    }
+    event.put("pending_variant", new JSONObject().put("variant_key", "activated").put("variant_value", true));
+    return event;
+  }
+
+  private void loadFlagsAndWaitForCompletion(boolean[] outcome) throws InterruptedException {
+    final CountDownLatch done = new CountDownLatch(1);
+    mFeatureFlagManager.loadFlags(
+        success -> {
+          outcome[0] = success;
+          done.countDown();
+        });
+    for (int i = 0; i < 40 && done.getCount() > 0; i++) {
+      flushAllLoopers();
+    }
+    assertEquals("Fetch completion callback should have run", 0, done.getCount());
+  }
+
+  @Test
+  public void testLoadFlags_veryDeeplyNestedResponse_failsFetchWithoutCrashing()
+      throws InterruptedException {
+    setupFlagsConfig(true, new JSONObject());
+    mMockRemoteService.addResponse(deeplyNestedFlagsResponse(10_000).getBytes(StandardCharsets.UTF_8));
+
+    boolean[] outcome = {true};
+    loadFlagsAndWaitForCompletion(outcome);
+
+    assertFalse("A too-deeply-nested response should fail the fetch", outcome[0]);
+    assertFalse(mFeatureFlagManager.areFlagsReady());
+  }
+
+  @Test
+  public void testLoadFlags_afterDeeplyNestedResponse_nextFetchStillWorks() throws InterruptedException {
+    setupFlagsConfig(true, new JSONObject());
+    mMockRemoteService.addResponse(deeplyNestedFlagsResponse(10_000).getBytes(StandardCharsets.UTF_8));
+    boolean[] firstOutcome = {true};
+    loadFlagsAndWaitForCompletion(firstOutcome);
+    assertFalse(firstOutcome[0]);
+
+    Map<String, MixpanelFlagVariant> serverFlags = new HashMap<>();
+    serverFlags.put("normal_flag", new MixpanelFlagVariant("v1", "value"));
+    mMockRemoteService.addResponse(createFlagsResponseJson(serverFlags).getBytes(StandardCharsets.UTF_8));
+    boolean[] secondOutcome = {false};
+    loadFlagsAndWaitForCompletion(secondOutcome);
+
+    assertTrue("Fetching must not stay stuck after a rejected response", secondOutcome[0]);
+    assertEquals("v1", mFeatureFlagManager.getVariantSync("normal_flag", new MixpanelFlagVariant("fb", "fb")).key);
+  }
+
+  @Test
+  public void testLoadFlags_nestedValueWithinLimit_isParsed() throws InterruptedException {
+    setupFlagsConfig(true, new JSONObject());
+    mMockRemoteService.addResponse(deeplyNestedFlagsResponse(20).getBytes(StandardCharsets.UTF_8));
+
+    boolean[] outcome = {false};
+    loadFlagsAndWaitForCompletion(outcome);
+
+    assertTrue(outcome[0]);
+    assertEquals("k", mFeatureFlagManager.getVariantSync("deep_flag", new MixpanelFlagVariant("fb", "fb")).key);
+  }
+
+  @Test
+  public void testLoadFlags_responseWithLeadingByteOrderMark_isParsed() throws InterruptedException {
+    setupFlagsConfig(true, new JSONObject());
+    mMockRemoteService.addResponse(
+        ("\uFEFF" + deeplyNestedFlagsResponse(2)).getBytes(StandardCharsets.UTF_8));
+
+    boolean[] outcome = {false};
+    loadFlagsAndWaitForCompletion(outcome);
+
+    assertTrue(outcome[0]);
+  }
+
+  @Test
+  public void testLoadFlags_errorThrownByHttpLayer_resetsFetchingState() throws InterruptedException {
+    setupFlagsConfig(true, new JSONObject());
+    mMockRemoteService.addThrowable(new StackOverflowError("simulated"));
+    boolean[] firstOutcome = {true};
+    loadFlagsAndWaitForCompletion(firstOutcome);
+    assertFalse("An Error during the fetch should fail it, not escape", firstOutcome[0]);
+
+    Map<String, MixpanelFlagVariant> serverFlags = new HashMap<>();
+    serverFlags.put("after_error", new MixpanelFlagVariant("v", "x"));
+    mMockRemoteService.addResponse(createFlagsResponseJson(serverFlags).getBytes(StandardCharsets.UTF_8));
+    boolean[] secondOutcome = {false};
+    loadFlagsAndWaitForCompletion(secondOutcome);
+    assertTrue("mIsFetching must have been reset by the failed fetch", secondOutcome[0]);
+  }
+
+  @Test
+  public void testCompleteFetch_errorWhileParsing_resetsFetchingState() throws Exception {
+    final JSONObject explodingResponse = Mockito.mock(JSONObject.class);
+    Mockito.when(explodingResponse.has(Mockito.anyString())).thenThrow(new StackOverflowError("simulated"));
+    Field isFetchingField = FeatureFlagManager.class.getDeclaredField("mIsFetching");
+    isFetchingField.setAccessible(true);
+    isFetchingField.setBoolean(mFeatureFlagManager, true);
+
+    mFeatureFlagManager.completeFetch(true, explodingResponse);
+
+    assertFalse("mIsFetching must be reset when parsing throws an Error", isFetchingField.getBoolean(mFeatureFlagManager));
+    assertFalse(mFeatureFlagManager.areFlagsReady());
+  }
+
+  private FeatureFlagManager newPersistingManager(SharedPreferences prefs) {
+    return new FeatureFlagManager(
+        mMockDelegate,
+        mMockRemoteService,
+        new FlagsConfig(true, new JSONObject(), VariantLookupPolicy.persistenceUntilNetworkSuccess()),
+        CompletableFuture.completedFuture(prefs));
+  }
+
+  private JSONArray persistedPendingEvents(SharedPreferences prefs) throws JSONException {
+    String blob = prefs.getString("mixpanel.flags.persistence", null);
+    assertNotNull("A response should have been persisted", blob);
+    return new JSONObject(blob).getJSONObject("response").getJSONArray("pending_first_time_events");
+  }
+
+  @Test
+  public void testPendingFirstTimeEvents_rejectedRulesAreNeitherEvaluatedNorPersisted() throws Exception {
+    final SharedPreferences prefs =
+        mContext.getSharedPreferences("sdk_h4_rejected_rules", Context.MODE_PRIVATE);
+    prefs.edit().clear().commit();
+    mFeatureFlagManager.shutdown();
+    mFeatureFlagManager = newPersistingManager(prefs);
+
+    JSONArray largeList = new JSONArray();
+    for (int i = 0; i < FirstTimeEventChecker.MAX_FILTER_NODES + 1; i++) {
+      largeList.put("s" + i);
+    }
+    JSONArray pending = new JSONArray()
+        .put(pendingEvent("flag_ok", "EvtOk", new JSONObject("{\"===\":[{\"var\":\"p\"},\"v\"]}")))
+        .put(pendingEvent("flag_cat", "EvtCat",
+            new JSONObject("{\"===\":[{\"cat\":[\"a\",\"b\"]},\"ab\"]}")))
+        .put(pendingEvent("flag_big", "EvtBig",
+            new JSONObject().put("in", new JSONArray().put(new JSONObject().put("var", "p")).put(largeList))));
+    JSONObject response = new JSONObject().put("flags", new JSONObject()).put("pending_first_time_events", pending);
+    mMockRemoteService.addResponse(response);
+
+    boolean[] outcome = {false};
+    loadFlagsAndWaitForCompletion(outcome);
+    assertTrue(outcome[0]);
+
+    JSONArray persisted = persistedPendingEvents(prefs);
+    assertEquals("Only the acceptable rule is persisted", 1, persisted.length());
+    assertEquals("flag_ok", persisted.getJSONObject(0).getString("flag_key"));
+
+    mFeatureFlagManager.checkFirstTimeEvent("EvtCat", new JSONObject().put("p", "s0"));
+    mFeatureFlagManager.checkFirstTimeEvent("EvtBig", new JSONObject().put("p", "s0"));
+    mFeatureFlagManager.checkFirstTimeEvent("EvtOk", new JSONObject().put("p", "v"));
+    flushAllLoopers();
+
+    MixpanelFlagVariant fallback = new MixpanelFlagVariant("fb", "fb");
+    assertEquals("activated", mFeatureFlagManager.getVariantSync("flag_ok", fallback).key);
+    assertEquals("fb", mFeatureFlagManager.getVariantSync("flag_cat", fallback).key);
+    assertEquals("fb", mFeatureFlagManager.getVariantSync("flag_big", fallback).key);
+  }
+
+  @Test
+  public void testPendingFirstTimeEvents_countIsCapped() throws Exception {
+    final SharedPreferences prefs =
+        mContext.getSharedPreferences("sdk_h4_event_cap", Context.MODE_PRIVATE);
+    prefs.edit().clear().commit();
+    mFeatureFlagManager.shutdown();
+    mFeatureFlagManager = newPersistingManager(prefs);
+
+    JSONArray pending = new JSONArray();
+    for (int i = 0; i < FeatureFlagManager.MAX_PENDING_FIRST_TIME_EVENTS + 50; i++) {
+      pending.put(pendingEvent("flag_" + i, "Evt" + i, null));
+    }
+    mMockRemoteService.addResponse(
+        new JSONObject().put("flags", new JSONObject()).put("pending_first_time_events", pending));
+
+    boolean[] outcome = {false};
+    loadFlagsAndWaitForCompletion(outcome);
+    assertTrue(outcome[0]);
+
+    assertEquals(
+        FeatureFlagManager.MAX_PENDING_FIRST_TIME_EVENTS, persistedPendingEvents(prefs).length());
+    mFeatureFlagManager.checkFirstTimeEvent("Evt0", new JSONObject());
+    mFeatureFlagManager.checkFirstTimeEvent(
+        "Evt" + (FeatureFlagManager.MAX_PENDING_FIRST_TIME_EVENTS + 1), new JSONObject());
+    flushAllLoopers();
+    MixpanelFlagVariant fallback = new MixpanelFlagVariant("fb", "fb");
+    assertEquals("activated", mFeatureFlagManager.getVariantSync("flag_0", fallback).key);
+    assertEquals(
+        "fb",
+        mFeatureFlagManager
+            .getVariantSync("flag_" + (FeatureFlagManager.MAX_PENDING_FIRST_TIME_EVENTS + 1), fallback)
+            .key);
+  }
+
+  @Test
+  public void testPendingFirstTimeEvents_invalidAndDuplicateEntriesDoNotUseUpTheCap() throws Exception {
+    final SharedPreferences prefs =
+        mContext.getSharedPreferences("sdk_h4_event_cap_junk", Context.MODE_PRIVATE);
+    prefs.edit().clear().commit();
+    mFeatureFlagManager.shutdown();
+    mFeatureFlagManager = newPersistingManager(prefs);
+
+    JSONArray pending = new JSONArray();
+    for (int i = 0; i < FeatureFlagManager.MAX_PENDING_FIRST_TIME_EVENTS; i++) {
+      pending.put(new JSONObject());
+      pending.put(pendingEvent("flag_dup", "EvtDup", null));
+    }
+    pending.put(pendingEvent("flag_last", "EvtLast", null));
+    mMockRemoteService.addResponse(
+        new JSONObject().put("flags", new JSONObject()).put("pending_first_time_events", pending));
+
+    boolean[] outcome = {false};
+    loadFlagsAndWaitForCompletion(outcome);
+    assertTrue(outcome[0]);
+
+    assertEquals(2, persistedPendingEvents(prefs).length());
+    mFeatureFlagManager.checkFirstTimeEvent("EvtDup", new JSONObject());
+    mFeatureFlagManager.checkFirstTimeEvent("EvtLast", new JSONObject());
+    flushAllLoopers();
+    MixpanelFlagVariant fallback = new MixpanelFlagVariant("fb", "fb");
+    assertEquals("activated", mFeatureFlagManager.getVariantSync("flag_dup", fallback).key);
+    assertEquals("activated", mFeatureFlagManager.getVariantSync("flag_last", fallback).key);
+  }
+
+  @Test
+  public void testPersistedBlobThatIsTooDeeplyNested_isClearedAndNotLoaded() throws Exception {
+    final SharedPreferences prefs =
+        mContext.getSharedPreferences("sdk_h4_deep_blob", Context.MODE_PRIVATE);
+    StringBuilder blob = new StringBuilder("{\"persistedAt\":")
+        .append(System.currentTimeMillis())
+        .append(",\"distinctId\":\"")
+        .append(TEST_DISTINCT_ID)
+        .append("\",\"response\":");
+    blob.append(deeplyNestedFlagsResponse(10_000)).append('}');
+    prefs.edit().putString("mixpanel.flags.persistence", blob.toString()).commit();
+
+    mFeatureFlagManager.shutdown();
+    mFeatureFlagManager = newPersistingManager(prefs);
+    flushAllLoopers();
+
+    assertFalse(mFeatureFlagManager.areFlagsReady());
+    assertNull("The hostile blob should be removed", prefs.getString("mixpanel.flags.persistence", null));
+  }
+
+  @Test
+  public void testGetVariantSync_whenWorkerThreadIsBusy_abandonsLookupAndLaterCallStillTracks() throws Exception {
+    setupFlagsConfig(true, new JSONObject());
+    Map<String, MixpanelFlagVariant> serverFlags = new HashMap<>();
+    serverFlags.put("busy_flag", new MixpanelFlagVariant("v", "x"));
+    mMockRemoteService.addResponse(createFlagsResponseJson(serverFlags).getBytes(StandardCharsets.UTF_8));
+    mFeatureFlagManager.loadFlags();
+    waitForFlagsReady();
+    assertTrue(mFeatureFlagManager.areFlagsReady());
+
+    Field handlerField = FeatureFlagManager.class.getDeclaredField("mHandler");
+    handlerField.setAccessible(true);
+    final android.os.Handler workerHandler = (android.os.Handler) handlerField.get(mFeatureFlagManager);
+    final CountDownLatch releaseWorker = new CountDownLatch(1);
+    mMockDelegate.trackCalledLatch = new CountDownLatch(1);
+    workerHandler.post(
+        () -> {
+          try {
+            releaseWorker.await();
+          } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+          }
+        });
+
+    try {
+      long startNanos = System.nanoTime();
+      MixpanelFlagVariant result =
+          mFeatureFlagManager.getVariantSync("busy_flag", new MixpanelFlagVariant("fb", "fb"));
+      long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+
+      assertEquals("fb", result.key);
+      assertTrue("Should wait about the timeout, waited " + elapsedMs, elapsedMs >= FeatureFlagManager.SYNC_CALL_TIMEOUT_MS - 100);
+      assertTrue("Should not wait far past the timeout, waited " + elapsedMs, elapsedMs < FeatureFlagManager.SYNC_CALL_TIMEOUT_MS + 3000);
+    } finally {
+      releaseWorker.countDown();
+    }
+
+    // The abandoned lookup must not have run, so the exposure event is still owed to the next call.
+    flushAllLoopers();
+    assertEquals("Abandoned lookup must not track", 0, mMockDelegate.trackCalls.size());
+
+    MixpanelFlagVariant secondResult =
+        mFeatureFlagManager.getVariantSync("busy_flag", new MixpanelFlagVariant("fb", "fb"));
+    flushAllLoopers();
+
+    assertEquals("v", secondResult.key);
+    assertTrue(
+        "Exposure should be tracked on the call that returns the variant",
+        mMockDelegate.trackCalledLatch.await(2, TimeUnit.SECONDS));
+    assertEquals(1, mMockDelegate.trackCalls.size());
+    assertEquals("busy_flag", mMockDelegate.trackCalls.get(0).properties.getString("Experiment name"));
   }
 }
