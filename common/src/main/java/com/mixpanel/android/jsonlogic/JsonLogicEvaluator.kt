@@ -49,6 +49,9 @@ import org.json.JSONObject
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 object JsonLogicEvaluator {
 
+    /** Maximum depth of a rule tree accepted by [evaluate]. */
+    internal const val MAX_EVALUATION_DEPTH = 64
+
     /**
      * Evaluates a JsonLogic rule against event properties.
      *
@@ -75,31 +78,38 @@ object JsonLogicEvaluator {
      *         operands for `>`, `<`, `>=`, `<=`, non-string needle for `in`, or
      *         non-string/non-array haystack for `in`)
      * @throws InvalidExpressionException When expression structure is invalid (e.g., empty
-     *         `and`/`or` operands, or empty `var` path)
+     *         `and`/`or` operands, empty `var` path, or a rule tree deeper than
+     *         [MAX_EVALUATION_DEPTH])
      */
     @JvmStatic
-    fun evaluate(rule: JsonLogicRule, data: JSONObject): Any? {
+    fun evaluate(rule: JsonLogicRule, data: JSONObject): Any? = evaluate(rule, data, 0)
+
+    private fun evaluate(rule: JsonLogicRule, data: JSONObject, depth: Int): Any? {
+        if (depth > MAX_EVALUATION_DEPTH) {
+            throw InvalidExpressionException("evaluate", "rule is nested deeper than $MAX_EVALUATION_DEPTH levels")
+        }
+        val childDepth = depth + 1
         return when (rule) {
             is LiteralRule -> rule.value
-            is ArrayRule -> rule.elements.map { evaluate(it, data) }
+            is ArrayRule -> rule.elements.map { evaluate(it, data, childDepth) }
 
             // Comparison
-            is StrictEqualsRule -> strictEquals(evaluate(rule.left, data), evaluate(rule.right, data))
-            is StrictNotEqualsRule -> !strictEquals(evaluate(rule.left, data), evaluate(rule.right, data))
-            is GreaterThanRule -> compareValues(evaluate(rule.left, data), evaluate(rule.right, data)) > 0
-            is GreaterThanOrEqualRule -> compareValues(evaluate(rule.left, data), evaluate(rule.right, data)) >= 0
-            is LessThanRule -> compareValues(evaluate(rule.left, data), evaluate(rule.right, data)) < 0
-            is LessThanOrEqualRule -> compareValues(evaluate(rule.left, data), evaluate(rule.right, data)) <= 0
+            is StrictEqualsRule -> strictEquals(evaluate(rule.left, data, childDepth), evaluate(rule.right, data, childDepth))
+            is StrictNotEqualsRule -> !strictEquals(evaluate(rule.left, data, childDepth), evaluate(rule.right, data, childDepth))
+            is GreaterThanRule -> compareValues(evaluate(rule.left, data, childDepth), evaluate(rule.right, data, childDepth)) > 0
+            is GreaterThanOrEqualRule -> compareValues(evaluate(rule.left, data, childDepth), evaluate(rule.right, data, childDepth)) >= 0
+            is LessThanRule -> compareValues(evaluate(rule.left, data, childDepth), evaluate(rule.right, data, childDepth)) < 0
+            is LessThanOrEqualRule -> compareValues(evaluate(rule.left, data, childDepth), evaluate(rule.right, data, childDepth)) <= 0
 
             // Logic
-            is AndRule -> evaluateAnd(rule.operands, data)
-            is OrRule -> evaluateOr(rule.operands, data)
+            is AndRule -> evaluateAnd(rule.operands, data, childDepth)
+            is OrRule -> evaluateOr(rule.operands, data, childDepth)
 
             // String/Array
-            is InRule -> evaluateIn(rule, data)
+            is InRule -> evaluateIn(rule, data, childDepth)
 
             // Data access
-            is VarRule -> evaluateVar(rule, data)
+            is VarRule -> evaluateVar(rule, data, childDepth)
         }
     }
 
@@ -157,14 +167,14 @@ object JsonLogicEvaluator {
     // Logic helpers
     // =========================================================================
 
-    private fun evaluateAnd(operands: List<JsonLogicRule>, data: JSONObject): Boolean {
+    private fun evaluateAnd(operands: List<JsonLogicRule>, data: JSONObject, depth: Int): Boolean {
         if (operands.isEmpty()) {
             throw InvalidExpressionException("and", "requires at least 1 argument")
         }
         // Evaluate all operands and validate they are boolean.
         // We check ALL operands even after finding a false value to ensure type safety.
         val results = operands.map { operand ->
-            val result = evaluate(operand, data)
+            val result = evaluate(operand, data, depth)
             if (result !is Boolean) {
                 throw TypeMismatchException("and", "operands must be boolean expressions")
             }
@@ -173,14 +183,14 @@ object JsonLogicEvaluator {
         return results.all { it }
     }
 
-    private fun evaluateOr(operands: List<JsonLogicRule>, data: JSONObject): Boolean {
+    private fun evaluateOr(operands: List<JsonLogicRule>, data: JSONObject, depth: Int): Boolean {
         if (operands.isEmpty()) {
             throw InvalidExpressionException("or", "requires at least 1 argument")
         }
         // Evaluate all operands and validate they are boolean.
         // We check ALL operands even after finding a true value to ensure type safety.
         val results = operands.map { operand ->
-            val result = evaluate(operand, data)
+            val result = evaluate(operand, data, depth)
             if (result !is Boolean) {
                 throw TypeMismatchException("or", "operands must be boolean expressions")
             }
@@ -193,15 +203,15 @@ object JsonLogicEvaluator {
     // String/Array helpers
     // =========================================================================
 
-    private fun evaluateIn(rule: InRule, data: JSONObject): Boolean {
-        val needle = evaluate(rule.needle, data)
+    private fun evaluateIn(rule: InRule, data: JSONObject, depth: Int): Boolean {
+        val needle = evaluate(rule.needle, data, depth)
 
         // Only string needles are supported for the 'in' operator
         if (needle !is String) {
             throw TypeMismatchException("in", "requires a string needle")
         }
 
-        return when (val haystack = evaluate(rule.haystack, data)) {
+        return when (val haystack = evaluate(rule.haystack, data, depth)) {
             // Substring check
             is String -> haystack.contains(needle)
             // Array membership: all elements must be strings (validated via strictEquals).
@@ -218,8 +228,8 @@ object JsonLogicEvaluator {
     // Data access helpers
     // =========================================================================
 
-    private fun evaluateVar(rule: VarRule, data: JSONObject): Any? {
-        val path = when (val pathValue = evaluate(rule.path, data)) {
+    private fun evaluateVar(rule: VarRule, data: JSONObject, depth: Int): Any? {
+        val path = when (val pathValue = evaluate(rule.path, data, depth)) {
             null -> ""
             else -> pathValue.toString()
         }

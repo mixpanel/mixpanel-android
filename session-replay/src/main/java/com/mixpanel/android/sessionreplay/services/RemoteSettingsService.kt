@@ -12,6 +12,7 @@ import com.mixpanel.android.sessionreplay.network.SdkConfig
 import com.mixpanel.android.sessionreplay.network.SettingsResponse
 import com.mixpanel.android.sessionreplay.utils.DeviceInfo
 import com.mixpanel.android.sessionreplay.utils.EndPoints
+import com.mixpanel.android.sessionreplay.utils.TriggerRuleLimits
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -64,7 +65,7 @@ internal open class RemoteSettingsService(
      */
     open suspend fun fetchRemoteSettings(token: String, wireframesRequested: Boolean = false): RemoteSettingsResult = try {
         performRemoteSettingsFetch(token, wireframesRequested)
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Logger.warn("Settings check failed: ${e.message}")
         getCachedSettingsResult(token)
     }
@@ -109,10 +110,13 @@ internal open class RemoteSettingsService(
     }
 
     private fun handleSuccessResponse(response: String, token: String): RemoteSettingsResult = try {
+        if (!TriggerRuleLimits.isNestingWithinLimits(response)) {
+            throw IllegalArgumentException("settings response is nested too deeply")
+        }
         Logger.debug("Parsing settings response: $response")
         val settingsResponse = json.decodeFromString<SettingsResponse>(response)
         val isEnabled = settingsResponse.recording.isEnabled
-        val sdkConfig = settingsResponse.sdkConfig?.config
+        val sdkConfig = settingsResponse.sdkConfig?.config?.withoutOutOfBoundsTriggers()
 
         Logger.debug("Recording is_enabled value: $isEnabled")
 
@@ -146,7 +150,7 @@ internal open class RemoteSettingsService(
             isFromCache = false,
             isWireframeEnabled = isWireframeEnabled
         )
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Logger.error("Failed to parse settings response: ${e.message}")
         getCachedSettingsResult(token)
     }
@@ -282,13 +286,25 @@ internal open class RemoteSettingsService(
         }
     }
 
+    private fun SdkConfig.withoutOutOfBoundsTriggers(): SdkConfig {
+        val triggers = recordingEventTriggers ?: return this
+        val validTriggers = triggers.filter { (eventName, trigger) ->
+            val isWithinLimits = trigger.propertyFilters?.let(TriggerRuleLimits::isWithinLimits) ?: true
+            if (!isWithinLimits) {
+                Logger.warn("Ignoring event trigger '$eventName': property filters exceed the allowed nesting depth or size")
+            }
+            isWithinLimits
+        }
+        return if (validTriggers.size == triggers.size) this else copy(recordingEventTriggers = validTriggers)
+    }
+
     private fun getCachedSdkConfig(token: String): SdkConfig? = try {
         prefs.getString(sdkConfigKey(token), null)?.let { jsonString ->
-            json.decodeFromString<SdkConfig>(jsonString).also {
+            json.decodeFromString<SdkConfig>(jsonString).withoutOutOfBoundsTriggers().also {
                 Logger.info("Using cached SDK config: $it")
             }
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Logger.error("Failed to get cached SDK config: ${e.message}")
         null
     }
