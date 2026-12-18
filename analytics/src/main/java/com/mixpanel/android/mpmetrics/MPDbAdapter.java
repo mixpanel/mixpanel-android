@@ -2,8 +2,10 @@ package com.mixpanel.android.mpmetrics;
 
 import java.io.File;
 import java.io.FilenameFilter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import androidx.annotation.Nullable;
@@ -63,6 +65,15 @@ import com.mixpanel.android.util.MPLog;
     public static final int DB_UPDATE_ERROR = -1;
     public static final int DB_OUT_OF_MEMORY_ERROR = -2;
     public static final int DB_UNDEFINED_CODE = -3;
+
+    // Mixpanel ingestion rejects any single event or profile update larger than 1 MB of
+    // uncompressed JSON, so a larger record could never be accepted. Measured in UTF-8 bytes of the
+    // stored JSON. A record this size also fits in one SQLite CursorWindow (2 MB).
+    /* package */ static final int MAX_RECORD_BYTES = 1024 * 1024;
+    // Upper bound on the UTF-8 JSON bytes of one flush batch. The batch is Base64 encoded and then
+    // URL encoded for the request, which grows it by roughly a third. At least one record is always
+    // included, so a single record up to MAX_RECORD_BYTES still ships.
+    /* package */ static final int MAX_BATCH_BYTES = 1024 * 1024;
 
     private static final String DATABASE_NAME = "mixpanel";
     private static final int MIN_DB_VERSION = 4;
@@ -335,9 +346,17 @@ import com.mixpanel.android.util.MPLog;
      * @param token token of the project
      * @param table the table to insert into, one of "events", "people", "groups" or "anonymous_people"
      * @return the number of rows in the table, or DB_OUT_OF_MEMORY_ERROR/DB_UPDATE_ERROR
-     * on failure
+     * on failure. A record over MAX_RECORD_BYTES is discarded and returns DB_UPDATE_ERROR.
      */
     public int addJSON(JSONObject j, String token, Table table) {
+        final String record = j.toString();
+        final int recordBytes = utf8Length(record);
+        if (recordBytes > MAX_RECORD_BYTES) {
+            MPLog.e(LOGTAG, "Discarding a record of " + recordBytes + " bytes for table " + table.getName() +
+                    " because it is over the " + MAX_RECORD_BYTES + " byte limit");
+            return DB_UPDATE_ERROR;
+        }
+
         synchronized (mLock) {
             // we are aware of the race condition here, but what can we do..?
             if (this.aboveMemThreshold()) {
@@ -355,7 +374,7 @@ import com.mixpanel.android.util.MPLog;
                 final SQLiteDatabase db = mDb.getWritableDatabase();
 
                 final ContentValues cv = new ContentValues();
-                cv.put(KEY_DATA, j.toString());
+                cv.put(KEY_DATA, record);
                 cv.put(KEY_CREATED_AT, System.currentTimeMillis());
                 cv.put(KEY_TOKEN, token);
                 db.insert(tableName, null, cv);
@@ -438,6 +457,7 @@ import com.mixpanel.android.util.MPLog;
 
             try {
                 final SQLiteDatabase db = mDb.getWritableDatabase();
+                deleteOversizedRecords(db, Table.ANONYMOUS_PEOPLE, token);
                 StringBuffer allAnonymousQuery = new StringBuffer("SELECT * FROM " + Table.ANONYMOUS_PEOPLE.getName() + " WHERE " + KEY_TOKEN + " = '" + token + "'");
                 if (asMovedNow) {
                     allAnonymousQuery.append(" ORDER BY _id ASC");
@@ -475,21 +495,16 @@ import com.mixpanel.android.util.MPLog;
                     db.endTransaction();
                 }
             } catch (final SQLiteException e) {
-                MPLog.e(LOGTAG, "Could not push anonymous updates records from " + Table.ANONYMOUS_PEOPLE.getName() + ". Re-initializing database.", e);
-                if (asMovedNow) {
-                    // The move was rolled back
-                    count = DB_UPDATE_ERROR;
-                }
+                MPLog.e(LOGTAG, "Could not push anonymous updates records from " + Table.ANONYMOUS_PEOPLE.getName() + ". Waiting to retry.", e);
+                // The transaction was rolled back, so every anonymous update is still queued.
+                // The database is kept: a failed read is not evidence that queued data of any
+                // token is unusable, and the move is retried the next time it is requested.
+                count = DB_UPDATE_ERROR;
 
                 if (selectCursor != null) {
                     selectCursor.close();
                     selectCursor = null;
                 }
-                // We assume that in general, the results of a SQL exception are
-                // unrecoverable, and could be associated with an oversized or
-                // otherwise unusable DB. Better to bomb it and get back on track
-                // than to leave it junked up (and maybe filling up the disk.)
-                mDb.deleteDatabase();
             } finally {
                 if (selectCursor != null) {
                     selectCursor.close();
@@ -666,6 +681,10 @@ import com.mixpanel.android.util.MPLog;
      * Returns the data string to send to Mixpanel and the maximum ID of the row that
      * we're sending, so we know what rows to delete when a track request was successful.
      *
+     * <p>A batch holds at most the configured flush batch size of rows and at most
+     * MAX_BATCH_BYTES of JSON (always at least one row). Rows that cannot be read, are not valid
+     * JSON or are over MAX_RECORD_BYTES are deleted rather than left to fail every flush.
+     *
      * @param table the table to read the JSON from, one of "events", "people", or "groups"
      * @param token the token of the project you want to retrieve the records for
      * @return String array containing the maximum ID, the data string
@@ -680,39 +699,63 @@ import com.mixpanel.android.util.MPLog;
             String last_id = null;
             String queueCount = null;
             final String tableName = table.getName();
-            final SQLiteDatabase db = mDb.getReadableDatabase();
 
             try {
-                StringBuffer rawDataQuery = new StringBuffer("SELECT * FROM " + tableName + " WHERE " + KEY_TOKEN + " = '" + token + "' ");
-                StringBuffer queueCountQuery = new StringBuffer("SELECT COUNT(*) FROM " + tableName + " WHERE " + KEY_TOKEN + " = '" + token + "' ");
+                final SQLiteDatabase db = mDb.getReadableDatabase();
+                // An oversized row must not reach the cursor: it can exceed the CursorWindow and
+                // make the whole read fail, so only its length is selected. Rows are read in _id
+                // order because cleanupEvents deletes every _id <= last_id once the batch is sent.
+                final String rawDataQuery =
+                        "SELECT _id, CASE WHEN " + OVERSIZED_RECORD_CONDITION + " THEN NULL ELSE " + KEY_DATA +
+                        " END FROM " + tableName + " WHERE " + KEY_TOKEN + " = ? ORDER BY _id" +
+                        " ASC LIMIT " + Integer.toString(mDb.mConfig.getFlushBatchSize());
 
+                boolean removedUnusableRows;
+                do {
+                    final List<String> unusableRowIds = new ArrayList<>();
+                    final JSONArray arr = new JSONArray();
+                    int batchBytes = 1; // the opening bracket
+                    last_id = null;
 
-                rawDataQuery.append("ORDER BY " + KEY_CREATED_AT + " ASC LIMIT " + Integer.toString(mDb.mConfig.getFlushBatchSize()));
-                c = db.rawQuery(rawDataQuery.toString(), null);
+                    c = db.rawQuery(rawDataQuery, new String[] {token});
+                    try {
+                        while (c.moveToNext()) {
+                            final String rowId = c.getString(ID_COLUMN_INDEX);
+                            final String rowData = c.isNull(DATA_COLUMN_INDEX) ? null : c.getString(DATA_COLUMN_INDEX);
+                            if (rowData == null) {
+                                unusableRowIds.add(rowId);
+                                continue;
+                            }
+                            final int rowBytes = utf8Length(rowData) + 1; // plus a comma or the closing bracket
+                            if (arr.length() > 0 && batchBytes + rowBytes > MAX_BATCH_BYTES) {
+                                break;
+                            }
+                            try {
+                                arr.put(new JSONObject(rowData));
+                                batchBytes += rowBytes;
+                                last_id = rowId;
+                            } catch (final JSONException e) {
+                                unusableRowIds.add(rowId);
+                            }
+                        }
+                    } finally {
+                        c.close();
+                        c = null;
+                    }
 
-                queueCountCursor = db.rawQuery(queueCountQuery.toString(), null);
+                    removedUnusableRows = !unusableRowIds.isEmpty();
+                    if (removedUnusableRows) {
+                        MPLog.w(LOGTAG, "Deleting " + unusableRowIds.size() + " unreadable records from " + tableName);
+                        deleteRowsById(db, tableName, unusableRowIds);
+                    }
+
+                    data = arr.length() > 0 ? arr.toString() : null;
+                } while (data == null && removedUnusableRows);
+
+                queueCountCursor = db.rawQuery(
+                        "SELECT COUNT(*) FROM " + tableName + " WHERE " + KEY_TOKEN + " = ?", new String[] {token});
                 queueCountCursor.moveToFirst();
                 queueCount = String.valueOf(queueCountCursor.getInt(0));
-
-                final JSONArray arr = new JSONArray();
-
-                while (c.moveToNext()) {
-                    if (c.isLast()) {
-                        final int idColumnIndex = c.getColumnIndex("_id") >= 0 ? c.getColumnIndex("_id") : ID_COLUMN_INDEX;
-                        last_id = c.getString(idColumnIndex);
-                    }
-                    try {
-                        final int dataColumnIndex = c.getColumnIndex(KEY_DATA) >= 0 ? c.getColumnIndex(KEY_DATA) : DATA_COLUMN_INDEX;
-                        final JSONObject j = new JSONObject(c.getString(dataColumnIndex));
-                        arr.put(j);
-                    } catch (final JSONException e) {
-                        // Ignore this object
-                    }
-                }
-
-                if (arr.length() > 0) {
-                    data = arr.toString();
-                }
             } catch (final SQLiteException e) {
                 MPLog.e(LOGTAG, "Could not pull records for Mixpanel out of database " + tableName + ". Waiting to send.", e);
 
@@ -720,6 +763,11 @@ import com.mixpanel.android.util.MPLog;
                 // let things ride in hopes the issue clears up.
                 // (A bit more likely, since we're opening the DB for read and not write.)
                 // A corrupted or disk-full DB will be cleaned up on the next write or clear call.
+                last_id = null;
+                data = null;
+            } catch (final RuntimeException e) {
+                // Android below API 28 reports an unreadable cursor row as IllegalStateException
+                MPLog.e(LOGTAG, "Unexpected failure reading records for Mixpanel from " + tableName + ". Waiting to send.", e);
                 last_id = null;
                 data = null;
             } finally {
@@ -738,6 +786,49 @@ import com.mixpanel.android.util.MPLog;
             }
             return null;
         }
+    }
+
+    private static final String OVERSIZED_RECORD_CONDITION =
+            "length(CAST(" + KEY_DATA + " AS BLOB)) > " + MAX_RECORD_BYTES;
+
+    private static void deleteOversizedRecords(SQLiteDatabase db, Table table, String token) {
+        final int deleted = db.delete(
+                table.getName(),
+                KEY_TOKEN + " = ? AND " + OVERSIZED_RECORD_CONDITION,
+                new String[] {token});
+        if (deleted > 0) {
+            MPLog.w(LOGTAG, "Deleted " + deleted + " records over " + MAX_RECORD_BYTES + " bytes from " + table.getName());
+        }
+    }
+
+    private static void deleteRowsById(SQLiteDatabase db, String tableName, List<String> rowIds) {
+        final StringBuilder idList = new StringBuilder();
+        for (final String rowId : rowIds) {
+            if (idList.length() > 0) {
+                idList.append(',');
+            }
+            idList.append(Long.parseLong(rowId));
+        }
+        db.delete(tableName, "_id IN (" + idList + ")", null);
+    }
+
+    private static int utf8Length(String text) {
+        int bytes = 0;
+        for (int i = 0; i < text.length(); i++) {
+            final char ch = text.charAt(i);
+            if (ch < 0x80) {
+                bytes += 1;
+            } else if (ch < 0x800) {
+                bytes += 2;
+            } else if (Character.isHighSurrogate(ch) && i + 1 < text.length()
+                    && Character.isLowSurrogate(text.charAt(i + 1))) {
+                bytes += 4;
+                i++;
+            } else {
+                bytes += 3;
+            }
+        }
+        return bytes;
     }
 
     /**

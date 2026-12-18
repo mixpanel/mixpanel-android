@@ -523,15 +523,15 @@ import org.json.JSONObject;
 
             @Override
             public void handleMessage(Message msg) {
-                if (mDbAdapter == null) {
-                    mDbAdapter = makeDbAdapter(mContext);
-                    mDbAdapter.cleanupEvents(
-                            System.currentTimeMillis() - mConfig.getDataExpiration(), MPDbAdapter.Table.EVENTS);
-                    mDbAdapter.cleanupEvents(
-                            System.currentTimeMillis() - mConfig.getDataExpiration(), MPDbAdapter.Table.PEOPLE);
-                }
-
                 try {
+                    if (mDbAdapter == null) {
+                        mDbAdapter = makeDbAdapter(mContext);
+                        mDbAdapter.cleanupEvents(
+                                System.currentTimeMillis() - mConfig.getDataExpiration(), MPDbAdapter.Table.EVENTS);
+                        mDbAdapter.cleanupEvents(
+                                System.currentTimeMillis() - mConfig.getDataExpiration(), MPDbAdapter.Table.PEOPLE);
+                    }
+
                     int returnCode = MPDbAdapter.DB_UNDEFINED_CODE;
                     String token = null;
 
@@ -664,17 +664,10 @@ import org.json.JSONObject;
                             sendMessageDelayed(flushMessage, mFlushInterval);
                         }
                     }
-                } catch (final RuntimeException e) {
-                    MPLog.e(LOGTAG, "Worker threw an unhandled exception", e);
-                    synchronized (mHandlerLock) {
-                        mHandler = null;
-                        try {
-                            Looper.myLooper().quit();
-                            MPLog.e(LOGTAG, "Mixpanel will not process any more analytics messages", e);
-                        } catch (final Exception tooLate) {
-                            MPLog.e(LOGTAG, "Could not halt looper", tooLate);
-                        }
-                    }
+                } catch (final Throwable t) {
+                    // The message is dropped and the worker keeps serving the queue: one bad message
+                    // must not stop all tracking for the rest of the process.
+                    MPLog.e(LOGTAG, "Worker threw an unhandled exception while handling message " + msg.what, t);
                 }
             } // handleMessage
 
@@ -708,16 +701,16 @@ import org.json.JSONObject;
                     final String lastId = eventsData[0];
                     final String rawMessage = eventsData[1];
 
-                    final String encodedData = Base64Coder.encodeString(rawMessage);
-                    final Map<String, Object> params = new HashMap<String, Object>();
-                    params.put("data", encodedData);
-                    if (MPConfig.DEBUG) {
-                        params.put("verbose", "1");
-                    }
-
                     boolean deleteEvents = true;
                     RemoteService.RequestResult result;
                     try {
+                        final String encodedData = Base64Coder.encodeString(rawMessage);
+                        final Map<String, Object> params = new HashMap<String, Object>();
+                        params.put("data", encodedData);
+                        if (MPConfig.DEBUG) {
+                            params.put("verbose", "1");
+                        }
+
                         final SSLSocketFactory socketFactory = mConfig.getSSLSocketFactory();
                         result =
                                 poster.performRequest(
@@ -747,7 +740,8 @@ import org.json.JSONObject;
                             logAboutMessageToMixpanel("Response was " + parsedResponse);
                         }
                     } catch (final OutOfMemoryError e) {
-                        MPLog.e(LOGTAG, "Out of memory when posting to " + url + ".", e);
+                        MPLog.e(LOGTAG, "Out of memory when posting to " + url + ". Keeping the batch to retry.", e);
+                        deleteEvents = false;
                     } catch (final MalformedURLException e) {
                         MPLog.e(LOGTAG, "Cannot interpret " + url + " as a URL.", e);
                     } catch (final RemoteService.ServiceUnavailableException e) {
